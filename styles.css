@@ -163,17 +163,38 @@ main {
 }
 
 .logo {
-  line-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
 }
 
-.logo svg {
-  width: 117px;
-  height: 38px;
-  margin-top: 6px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 24;
-  stroke-linejoin: round;
+/* The two halves from the app icon, next to the name. */
+.mark {
+  position: relative;
+  width: 24px;
+  height: 26px;
+}
+
+.mark::before,
+.mark::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 22px;
+}
+
+.mark::before {
+  top: 0;
+  left: 0;
+  border-radius: 11px 0 0 11px;
+  background: var(--ink);
+}
+
+.mark::after {
+  right: 0;
+  bottom: 0;
+  border-radius: 0 11px 11px 0;
+  background: var(--mid);
 }
 
 .top .lead-in {

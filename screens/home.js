@@ -4,7 +4,7 @@ import { persist, state, today, ui } from '../ui/state.js';
 import { go, render } from '../ui/router.js';
 import { day, money } from '../ui/format.js';
 import { accounts, isAsset, newest, splitPlan, sum } from '../ui/lookups.js';
-import { emoji, LOGO, svg } from '../ui/icons.js';
+import { emoji, svg } from '../ui/icons.js';
 import { byDay, dueNow, empty, row, section } from '../ui/parts.js';
 import { accountRow } from './accounts.js';
 
@@ -12,7 +12,7 @@ const seeAll = (action, id) => `<button class="link" data-a="${action}"${id ? ` 
 
 export function homeScreen() {
   const list = accounts(), hidden = state.settings.hide;
-  const header = `<div class="top"><h1 class="logo">${LOGO}</h1><div>
+  const header = `<div class="top"><h1 class="logo"><span class="mark" aria-hidden="true"></span>mazely</h1><div>
     <button class="icon-btn" data-a="hide" aria-label="${hidden ? 'Show amounts' : 'Hide amounts'}">${svg(hidden ? 'eyeoff' : 'eye')}</button>
     <button class="icon-btn" data-a="settings" aria-label="Settings">${svg('gear')}</button></div></div>`;
   const accountsBlock = list.length

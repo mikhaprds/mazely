@@ -27,6 +27,7 @@ export const clock = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinute
 // The time to show, or '' if unknown. Entries from before times existed use the
 // moment they were typed in, if that was on the same day.
 export function timeOf(t) {
+  if (t.type === 'interest') return '00:00'; // MariBank credits it every midnight.
   if (t.time != null) return t.time;
   const d = new Date((t.created || 0) / 1000);
   return t.created && !t.recurringId && !t.planId && todayStr(d) === t.date ? clock(d) : '';

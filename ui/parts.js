@@ -3,7 +3,7 @@ import * as L from '../logic.js';
 import { esc } from './dom.js';
 import { today } from './state.js';
 import { day, money, plural, timeText, weekday, when } from './format.js';
-import { accName, accOf, byId, catOf, nameOf, parentOf, splitPlan, sum } from './lookups.js';
+import { accName, accOf, byId, catOf, isCardFee, nameOf, parentOf, splitPlan, sum } from './lookups.js';
 import { accChip, catChip, dueChip, emoji, iconBtn, iconOf, iconSrc } from './icons.js';
 
 // ---------- Basics ----------
@@ -41,7 +41,7 @@ export function txRow(t, { date = false, here } = {}) {
     const words = [date && day(t.date), text].filter(Boolean).join(', ');
     return { html: (words ? `<span>${esc(words)}</span>` : '') + tags };
   };
-  const base = { action: 'tx', id: t.id, small: timeText(t) };
+  const base = { action: 'tx', id: t.id, small: t.days > 1 ? '' : timeText(t) };
 
   if (t.type === 'expense' || t.type === 'income') {
     const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t);
@@ -114,7 +114,10 @@ const PAY_ACTION = { recurring: 'confirm', plan: 'payPlan', later: 'payLater', d
 export function dueList(list) {
   const item = due => {
     const late = due.date < today && !due.income;
-    const button = due.income ? 'Got it' : due.kind === 'debt' || due.kind === 'later' ? 'Pay' : 'Paid';
+    let button = 'Paid';
+    if (due.income) button = 'Got it';
+    else if (due.kind === 'debt' || due.kind === 'later') button = 'Pay';
+    else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) button = 'Mark charged';
     return `<div class="row">${dueChip(due)}<span class="grow"><span class="t">${esc(dueName(due))}${due.items > 1 ? `, ${due.items} items` : ''}</span><span class="s ${late ? 'bad' : ''}">${due.income ? 'Expected' : 'Due'} ${when(due.date)}, ${money(due.amount)}</span></span><button class="btn sm soft" data-a="${PAY_ACTION[due.kind]}" data-id="${esc(due.id)}">${button}</button></div>`;
   };
   return card(list.map(item).join(''));

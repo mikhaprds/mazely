@@ -24,9 +24,6 @@ const PATHS = {
 export const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${PATHS[name]}</svg>`;
 export const iconBtn = (icon, action, id, label) => `<button type="button" class="icon-btn" data-a="${action}" data-id="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">${svg(icon)}</button>`;
 
-// The text logo: Figtree's round, even shapes redrawn as single smooth paths.
-export const LOGO = '<svg viewBox="0 18 598 194" role="img" aria-label="mazely"><path d="M12 160V99a26 26 0 0 1 52 0V160M64 99a26 26 0 0 1 52 0V160M233 160V110a38 38 0 1 0-38 38M195 148a38 38 0 0 0 38-38M264 72H329L272 148H342M371 112H446A38 38 0 1 0 435 137M484 18V160M522 60V110a32 32 0 0 0 64 0M586 60V166a32 32 0 0 1-59 17"/></svg>';
-
 // ---------- The rounded icon at the start of a row ----------
 export const emoji = e => `<span class="chip" aria-hidden="true">${e}</span>`;
 export const isPicture = icon => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(icon || '');

@@ -2,8 +2,8 @@
 import * as L from '../logic.js';
 import { $, esc, toast } from '../ui/dom.js';
 import { commit, state, today } from '../ui/state.js';
-import { day, money, toInput, when } from '../ui/format.js';
-import { ACCOUNT_TYPES, accName, accOf, accounts, byId, isAsset, newest, newTx, payFrom, sum } from '../ui/lookups.js';
+import { day, dueWhen, money, toInput, when } from '../ui/format.js';
+import { ACCOUNT_TYPES, accName, accOf, accounts, annualFee, byId, cardFees, isAsset, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn } from '../ui/icons.js';
 import { card, empty, row, section, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
@@ -52,7 +52,16 @@ function cardBox(a) {
   const summary = row({ action: 'account', id: a.id, chip: accChip(a), title: a.name, note, amount: money(info.remaining), small: 'to pay', tone: overdue ? 'bad' : '' });
   const pay = info.owed > 0 ? `<button class="btn sm soft" data-a="payCard" data-id="${esc(a.id)}">Pay</button>` : '';
   return `<div class="card" style="margin-bottom:10px">${summary}
-    <div class="row"><span class="grow s num">${money(info.unbilled)} not yet billed. Next statement ${day(info.nextStatement)}.</span>${pay}</div></div>`;
+    <div class="row"><span class="grow s num">${money(info.unbilled)} not yet billed. Next statement ${day(info.nextStatement)}.</span>${pay}</div>${cardFees(a).map(feeRow).join('')}</div>`;
+}
+// A fee that's coming up on a card. Once it's charged, it's part of what's owed.
+// The button only shows when the date is near; before that, tapping opens the bill.
+function feeRow(fee) {
+  const days = L.diffDays(today, fee.next), late = days < 0;
+  if (fee.auto || days > 60) {
+    return row({ action: 'bill', id: fee.id, chip: '', title: fee.name, note: `Due ${day(fee.next)}`, amount: money(fee.amount) });
+  }
+  return `<div class="row"><span class="grow"><span class="t">${esc(fee.name)}</span><span class="s num ${late ? 'bad' : ''}">${money(fee.amount)}, ${late ? 'was due' : 'due'} ${dueWhen(fee.next)}</span></span><button type="button" class="btn sm soft" data-a="confirm" data-id="${esc(fee.id)}">Mark charged</button></div>`;
 }
 
 // ---------- One account ----------
@@ -72,7 +81,8 @@ function cardDetails(a) {
   ];
   if (info.available != null) list.push(fact('Total owed', money(info.owed)), fact('Credit left', money(info.available)));
   const pay = info.owed > 0 ? `<button type="button" class="btn wide" style="margin-top:14px" data-a="payCard" data-id="${esc(a.id)}">Pay</button>` : '';
-  return figure(a, label, info.remaining, overdue) + facts(list) + pay;
+  const fees = cardFees(a).map(feeRow).join('');
+  return figure(a, label, info.remaining, overdue) + facts(list) + pay + (fees && section('Fees', card(fees)));
 }
 function assetDetails(a, transactions) {
   const balance = L.balance(state, a), top = figure(a, 'Balance', balance, balance < 0);
@@ -83,7 +93,7 @@ function assetDetails(a, transactions) {
     fact('Interest this month', money(sum(thisMonth, t => t.amount), true), 'good'),
     fact('All interest so far', money(sum(earned, t => t.amount), true), 'good'),
     fact(`Rate, before ${rate.tax}% tax`, `${rate.rate}% a year`),
-    fact('Next credit', `${money(L.dailyInterest(balance, rate), true)} tomorrow`),
+    fact('Next credit', `${money(L.dailyInterest(balance, rate), true)} at midnight`),
   ]);
 }
 function showAccount(a) {
@@ -114,6 +124,8 @@ export function accountForm(a) {
     const { name, type, limit, statementDay, dueDay } = a, balance = L.balance(state, a);
     Object.assign(values, { name, type, limit, statementDay, dueDay, logo: a.logo || '', now: isCard(a) ? -balance : balance });
   }
+  const fee = a && annualFee(a);
+  Object.assign(values, { fee: fee?.amount, feeDate: fee?.next });
   const typeOf = v => v.type || values.type;
   const forCard = v => typeOf(v) === 'card';
   const canEarn = v => ['bank', 'ewallet'].includes(typeOf(v)), earns = v => canEarn(v) && v.earn === 'yes';
@@ -152,6 +164,10 @@ export function accountForm(a) {
       ...(own.length ? [payFromField] : []),
       ...(a ? [] : openingDebt),
       { key: 'limit', label: 'Credit limit (optional)', type: 'money', showIf: forCard },
+      [
+        { key: 'fee', label: 'Annual fee (optional)', type: 'money', showIf: forCard },
+        { key: 'feeDate', label: 'Next charged on', type: 'date', showIf: v => forCard(v) && L.parseMoney(v.fee || '') > 0 },
+      ],
       { key: 'earn', label: 'Add daily interest automatically', type: 'seg', options: [['no', 'No'], ['yes', 'Yes']], showIf: canEarn },
       [percent('rate', 'Interest per year, %'), percent('tax', 'Tax on interest, %')],
       [{ key: 'tier', label: 'Up to this balance', type: 'money', required: true, showIf: earns }, percent('rateAbove', 'Rate above that, %')],
@@ -164,13 +180,21 @@ export function accountForm(a) {
       if (!touched.type) set('type', /^\s*cash\s*$/i.test(value) ? 'cash' : /g-?cash|\bmaya\b/i.test(value) ? 'ewallet' : 'bank');
       if (!touched.earn) set('earn', BANKS.maribank[1].test(value) ? 'yes' : 'no');
     },
-    check: v => (forCard(v) && v.statementDay === v.dueDay ? { dueDay: 'This should differ from the statement day.' } : {}),
+    check(v) {
+      if (!forCard(v)) return {};
+      if (v.statementDay === v.dueDay) return { dueDay: 'This should differ from the statement day.' };
+      if (v.fee && v.feeDate < L.addDays(today, -400)) return { feeDate: 'Pick a date within the past year.' };
+      return {};
+    },
     danger: a && { label: 'Remove account', run: () => removeAccount(a) },
     save: v => commit(() => {
       const account = a || { id: L.uid(), type: typeOf(v), openDate: today, opening: v.opening || 0 };
       account.name = v.name;
       account.logo = v.logo || '';
-      if (isCard(account)) saveCardDetails(account, v, !a);
+      if (isCard(account)) {
+        saveCardDetails(account, v, !a);
+        saveAnnualFee(account, v, fee);
+      }
       else if (earns(v)) saveInterest(account, v, !a);
       else if (account.interest) account.interest.on = false;
       if (!a) state.accounts.push(account);
@@ -189,6 +213,19 @@ function saveCardDetails(account, v, isNew) {
     unbilledDate: billedToday ? L.addDays(today, 1) : today,
   });
 }
+// The annual fee is a yearly bill, so it's also in Bills. It asks first, because
+// banks often waive it.
+function saveAnnualFee(account, v, fee) {
+  if (!v.fee) {
+    state.recurring = state.recurring.filter(r => r !== fee);
+    return;
+  }
+  const item = fee || { id: L.uid(), type: 'expense', name: `${v.name} annual fee`, freq: 'yearly', auto: false, accountId: account.id, categoryId: 'fees' };
+  // Keep "the 31st" when only the amount of a shortened date was edited.
+  const dayKept = item.next === v.feeDate ? item.day : +v.feeDate.slice(8);
+  Object.assign(item, { amount: v.fee, next: v.feeDate, day: dayKept });
+  if (!fee) state.recurring.push(item);
+}
 // Rates are kept with the day they started, so past interest never changes.
 function saveInterest(account, v, isNew) {
   const tomorrow = L.addDays(today, 1);
@@ -202,7 +239,9 @@ function saveInterest(account, v, isNew) {
   if (changed) account.interest.rates = [...rates.filter(r => r.from < rate.from), rate];
 }
 function removeAccount(a) {
-  const using = [...state.recurring, ...state.plans.filter(p => L.planInfo(state, p).left)].filter(x => x.accountId === a.id);
+  // A card's own fees go with it.
+  const fees = isCard(a) ? cardFees(a) : [];
+  const using = [...state.recurring.filter(r => !fees.includes(r)), ...state.plans.filter(p => L.planInfo(state, p).left)].filter(x => x.accountId === a.id);
   if (using.length) {
     const names = using.map(x => x.name).join(', ');
     return show("Can't remove yet", `<p>${esc(a.name)} is still used by ${esc(names)}. Move ${using.length === 1 ? 'it' : 'them'} to another account in Bills first.</p>`);
@@ -210,6 +249,7 @@ function removeAccount(a) {
   close();
   commit(() => {
     a.archived = true;
+    state.recurring = state.recurring.filter(r => !fees.includes(r));
     if (a.interest) a.interest.on = false;
   }, `${a.name} removed. Its history stays.`);
 }

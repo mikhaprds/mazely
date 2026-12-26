@@ -3,7 +3,7 @@ import * as L from '../logic.js';
 import { esc, toast } from '../ui/dom.js';
 import { commit, state, today } from '../ui/state.js';
 import { day, dueWhen, money } from '../ui/format.js';
-import { accName, accOf, accounts, byId, catOf, sum, timeFor } from '../ui/lookups.js';
+import { accName, accOf, accounts, byId, catOf, isCardFee, sum, timeFor } from '../ui/lookups.js';
 import { catChip } from '../ui/icons.js';
 import { card, empty, row, section } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
@@ -50,7 +50,7 @@ function showBill(r) {
   const top = `<div class="figure"><span class="muted ${late ? 'bad' : ''}">${income ? 'Expected' : 'Due'} ${dueWhen(r.next)}</span><b class="num">${money(r.amount)}</b><span class="muted">${REPEATS[r.freq]}, ${income ? 'to' : 'from'} ${esc(accName(accOf(r.accountId)))}</span></div>`;
   const next = r.auto
     ? `<p class="muted" style="text-align:center">You don't need to do anything. It's added to your transactions on ${day(r.next)}.</p>`
-    : `<button type="button" class="btn wide" data-a="confirm" data-id="${esc(r.id)}">${income ? 'Mark as received' : 'Mark as paid'}</button>`;
+    : `<button type="button" class="btn wide" data-a="confirm" data-id="${esc(r.id)}">Mark as ${income ? 'received' : isCardFee(r) ? 'charged' : 'paid'}</button>`;
   show(r.name, top + next, { edit: ['editRecurring', r.id] });
 }
 
@@ -110,22 +110,23 @@ function recurringForm(r) {
   });
 }
 
-// Marks a bill as paid, or income as received.
+// Marks a bill as paid, income as received, or a card's fee as charged.
 function confirmForm(r) {
+  const fee = isCardFee(r);
   openForm({
     title: r.name,
     values: { amount: r.amount, date: r.next < today ? r.next : today, accountId: r.accountId },
     focus: 'amount',
     fields: [
-      { key: 'amount', label: r.type === 'income' ? 'Amount received' : 'Amount paid', type: 'money', required: true, big: true },
+      { key: 'amount', label: r.type === 'income' ? 'Amount received' : fee ? 'Amount charged' : 'Amount paid', type: 'money', required: true, big: true },
       { key: 'date', label: 'Date', type: 'date', max: today },
       { key: 'accountId', label: 'Account', type: accountFieldType(accounts()), options: accountOptions(accounts()) },
-      { key: 's', type: 'html', html: `<button type="button" class="btn soft wide" data-a="skip" data-id="${esc(r.id)}">Skip this one</button>` },
+      { key: 's', type: 'html', html: `<button type="button" class="btn soft wide" data-a="skip" data-id="${esc(r.id)}">${fee ? 'It was waived' : 'Skip this one'}</button>` },
     ],
     save: v => commit(() => {
       state.tx.push({ ...L.recurringTx(r, v.date, v.amount), accountId: v.accountId, time: timeFor(v.date) });
       moveToNext(r);
-    }, `${r.name} saved`),
+    }, fee ? `Added to what you owe on ${accOf(v.accountId).name}` : `${r.name} saved`),
   });
 }
 const moveToNext = r => { r.next = L.nextOccurrence(r, r.next, state.settings.paydays); };
@@ -135,7 +136,8 @@ export const recurringActions = {
   editRecurring: d => recurringForm(d.id && byId('recurring', d.id)),
   confirm: d => confirmForm(byId('recurring', d.id)),
   skip: d => {
+    const r = byId('recurring', d.id);
     close();
-    commit(() => moveToNext(byId('recurring', d.id)), 'Skipped');
+    commit(() => moveToNext(r), isCardFee(r) ? 'Waived. Nothing was charged.' : 'Skipped');
   },
 };
