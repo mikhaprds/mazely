@@ -1,1 +1,4 @@
 .DS_Store
+# Saved backups must never be published.
+mazely-*.json
+kinsenas-*.json

@@ -1,0 +1,66 @@
+// Finding accounts, categories, and plans, and the small facts about them.
+import * as L from '../logic.js';
+import { state } from './state.js';
+
+export const byId = (list, id) => state[list].find(x => x.id === id);
+export const sum = (list, amount) => list.reduce((total, x) => total + amount(x), 0);
+
+// ---------- Accounts ----------
+export const ACCOUNT_TYPES = {
+  cash: { icon: '💵', label: 'Cash' },
+  bank: { icon: '🏦', label: 'Bank' },
+  ewallet: { icon: '📱', label: 'E-wallet' },
+  card: { icon: '💳', label: 'Credit card' },
+};
+export const accOf = id => byId('accounts', id) || { name: 'Removed account', type: 'cash' };
+export const isAsset = a => a.type !== 'card';
+export const accounts = filter => state.accounts.filter(a => !a.archived && (!filter || filter(a)));
+// Adds the type when two accounts share a name: "BPI (bank)" and "BPI (credit card)".
+export function accName(a) {
+  const same = x => x.name.trim().toLowerCase() === a.name.trim().toLowerCase();
+  const shared = a.id && state.accounts.some(x => x.id !== a.id && !x.archived && same(x));
+  return shared ? `${a.name} (${ACCOUNT_TYPES[a.type].label.toLowerCase()})` : a.name;
+}
+// The account a card is usually paid from, if it's still in use.
+export const payFrom = card => accounts(isAsset).find(a => a.id === card.payFrom);
+
+// ---------- Categories ----------
+// A subcategory is a category with a parentId. There is only one level.
+export const catOf = id => byId('categories', id) || { name: 'Other', icon: '📦', id: '' };
+export const parentOf = c => (c?.parentId ? byId('categories', c.parentId) : undefined);
+export const mainCats = type => state.categories.filter(c => c.type === type && !c.archived && !parentOf(c));
+export const subsOf = id => state.categories.filter(c => c.parentId === id && !c.archived);
+// Adds a category, or returns the one that already has that name.
+export function addCategory(type, name, icon, parentId) {
+  const same = state.categories.find(c => c.type === type && !c.archived
+    && (c.parentId || '') === (parentId || '')
+    && c.name.toLowerCase() === name.toLowerCase());
+  if (same) return same;
+  const added = { id: L.uid(), type, name, icon, ...(parentId ? { parentId } : {}) };
+  state.categories.push(added);
+  return added;
+}
+
+// ---------- Transactions ----------
+export const newest = (a, b) => L.inOrder(b, a);
+// Entries from before names existed kept their name in the note.
+export const nameOf = t => t.name ?? t.note ?? '';
+export const noteOf = t => (t.name == null ? '' : t.note || '');
+// Logging something for another day leaves the time blank.
+export const timeFor = date => (date === L.todayStr() ? L.clock() : '');
+export const newTx = entry => ({ id: L.uid(), created: L.stamp(), time: timeFor(entry.date), ...entry });
+
+// ---------- Pay later ----------
+export const PROVIDERS = [
+  'SPayLater', 'LazPayLater', 'TikTok PayLater', 'GGives', 'Home Credit', 'BillEase', 'Atome', 'Card installment',
+];
+// Which pay later account a plan is under, and what was bought. Older plans have
+// both in the name, like "SPayLater: rice cooker".
+export function splitPlan(plan) {
+  if (plan.provider != null) return [plan.provider, plan.name];
+  const [, before, after] = /^([^:]+):\s*(\S.*)$/.exec(plan.name) || [];
+  const known = before && PROVIDERS.find(x => x.toLowerCase() === before.trim().toLowerCase());
+  return known ? [known, after[0].toUpperCase() + after.slice(1)] : ['', plan.name];
+}
+export const providerOf = plan => splitPlan(plan)[0];
+export const providersInUse = () => [...new Set(state.plans.map(providerOf).filter(Boolean))];

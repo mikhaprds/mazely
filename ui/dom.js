@@ -1,0 +1,17 @@
+// The parts of the page that everything else fills in.
+export const $ = selector => document.querySelector(selector);
+export const view = $('#view');
+export const sheet = $('#sheet');
+
+const toastEl = $('#toast');
+let toastTimer;
+export function toast(message, canUndo) {
+  toastEl.innerHTML = `<span>${esc(message)}</span>${canUndo ? '<button data-a="undo">Undo</button>' : ''}`;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), canUndo ? 6000 : 3000);
+}
+
+// Anything typed by the user goes through this before it's put on the page.
+const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ENTITIES[c]);
