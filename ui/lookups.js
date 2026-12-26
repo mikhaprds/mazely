@@ -42,15 +42,15 @@ export function addCategory(type, name, icon, parentId) {
 }
 
 // ---------- Card fees ----------
-// A fee is a bill charged to a credit card, under Bank fees. The yearly one is its
-// annual fee.
+// A fee is a bill charged to a credit card, under Bank fees.
 export function isCardFee(r) {
   const category = catOf(r.categoryId);
   const isFee = category.id === 'fees' || category.parentId === 'fees';
   return r.type === 'expense' && isFee && accOf(r.accountId).type === 'card';
 }
 export const cardFees = card => state.recurring.filter(r => r.accountId === card.id && isCardFee(r));
-export const annualFee = card => cardFees(card).find(r => r.freq === 'yearly');
+// The one set in the card's own form: yearly, or else monthly.
+export const mainFee = card => ['yearly', 'monthly'].map(freq => cardFees(card).find(r => r.freq === freq)).find(Boolean);
 
 // ---------- Transactions ----------
 export const newest = (a, b) => L.inOrder(b, a);

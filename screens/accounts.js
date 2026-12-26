@@ -3,7 +3,7 @@ import * as L from '../logic.js';
 import { $, esc, toast } from '../ui/dom.js';
 import { commit, state, today } from '../ui/state.js';
 import { day, dueWhen, money, toInput, when } from '../ui/format.js';
-import { ACCOUNT_TYPES, accName, accOf, accounts, annualFee, byId, cardFees, isAsset, newest, newTx, payFrom, sum } from '../ui/lookups.js';
+import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn } from '../ui/icons.js';
 import { card, empty, row, section, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
@@ -58,7 +58,7 @@ function cardBox(a) {
 // The button only shows when the date is near; before that, tapping opens the bill.
 function feeRow(fee) {
   const days = L.diffDays(today, fee.next), late = days < 0;
-  if (fee.auto || days > 60) {
+  if (fee.auto || days > (fee.freq === 'yearly' ? 60 : 7)) {
     return row({ action: 'bill', id: fee.id, chip: '', title: fee.name, note: `Due ${day(fee.next)}`, amount: money(fee.amount) });
   }
   return `<div class="row"><span class="grow"><span class="t">${esc(fee.name)}</span><span class="s num ${late ? 'bad' : ''}">${money(fee.amount)}, ${late ? 'was due' : 'due'} ${dueWhen(fee.next)}</span></span><button type="button" class="btn sm soft" data-a="confirm" data-id="${esc(fee.id)}">Mark charged</button></div>`;
@@ -124,10 +124,11 @@ export function accountForm(a) {
     const { name, type, limit, statementDay, dueDay } = a, balance = L.balance(state, a);
     Object.assign(values, { name, type, limit, statementDay, dueDay, logo: a.logo || '', now: isCard(a) ? -balance : balance });
   }
-  const fee = a && annualFee(a);
-  Object.assign(values, { fee: fee?.amount, feeDate: fee?.next });
+  const fee = a && mainFee(a);
+  Object.assign(values, { fee: fee?.amount, feeDate: fee?.next, feeFreq: fee?.freq || 'yearly' });
   const typeOf = v => v.type || values.type;
   const forCard = v => typeOf(v) === 'card';
+  const hasFee = v => forCard(v) && L.parseMoney(v.fee || '') > 0;
   const canEarn = v => ['bank', 'ewallet'].includes(typeOf(v)), earns = v => canEarn(v) && v.earn === 'yes';
   const percent = (key, label) => ({ key, label, type: 'decimal', min: 0, max: 100, showIf: earns });
 
@@ -165,9 +166,10 @@ export function accountForm(a) {
       ...(a ? [] : openingDebt),
       { key: 'limit', label: 'Credit limit (optional)', type: 'money', showIf: forCard },
       [
-        { key: 'fee', label: 'Annual fee (optional)', type: 'money', showIf: forCard },
-        { key: 'feeDate', label: 'Next charged on', type: 'date', showIf: v => forCard(v) && L.parseMoney(v.fee || '') > 0 },
+        { key: 'fee', label: 'Card fee (optional)', type: 'money', showIf: forCard },
+        { key: 'feeDate', label: 'Next charged on', type: 'date', showIf: hasFee },
       ],
+      { key: 'feeFreq', label: 'Fee is charged', type: 'seg', options: [['yearly', 'Yearly'], ['monthly', 'Monthly']], showIf: hasFee },
       { key: 'earn', label: 'Add daily interest automatically', type: 'seg', options: [['no', 'No'], ['yes', 'Yes']], showIf: canEarn },
       [percent('rate', 'Interest per year, %'), percent('tax', 'Tax on interest, %')],
       [{ key: 'tier', label: 'Up to this balance', type: 'money', required: true, showIf: earns }, percent('rateAbove', 'Rate above that, %')],
@@ -183,7 +185,8 @@ export function accountForm(a) {
     check(v) {
       if (!forCard(v)) return {};
       if (v.statementDay === v.dueDay) return { dueDay: 'This should differ from the statement day.' };
-      if (v.fee && v.feeDate < L.addDays(today, -400)) return { feeDate: 'Pick a date within the past year.' };
+      const monthly = v.feeFreq === 'monthly';
+      if (v.fee && v.feeDate < L.addDays(today, monthly ? -31 : -400)) return { feeDate: `Pick a date within the past ${monthly ? 'month' : 'year'}.` };
       return {};
     },
     danger: a && { label: 'Remove account', run: () => removeAccount(a) },
@@ -193,7 +196,7 @@ export function accountForm(a) {
       account.logo = v.logo || '';
       if (isCard(account)) {
         saveCardDetails(account, v, !a);
-        saveAnnualFee(account, v, fee);
+        saveCardFee(account, v, fee);
       }
       else if (earns(v)) saveInterest(account, v, !a);
       else if (account.interest) account.interest.on = false;
@@ -213,17 +216,19 @@ function saveCardDetails(account, v, isNew) {
     unbilledDate: billedToday ? L.addDays(today, 1) : today,
   });
 }
-// The annual fee is a yearly bill, so it's also in Bills. It asks first, because
-// banks often waive it.
-function saveAnnualFee(account, v, fee) {
+// A card's fee is a yearly or monthly bill, so it's also in Bills. It asks first,
+// because banks often waive it.
+function saveCardFee(account, v, fee) {
   if (!v.fee) {
     state.recurring = state.recurring.filter(r => r !== fee);
     return;
   }
-  const item = fee || { id: L.uid(), type: 'expense', name: `${v.name} annual fee`, freq: 'yearly', auto: false, accountId: account.id, categoryId: 'fees' };
+  const item = fee || { id: L.uid(), type: 'expense', name: `${v.name} annual fee`, auto: false, accountId: account.id, categoryId: 'fees' };
   // Keep "the 31st" when only the amount of a shortened date was edited.
   const dayKept = item.next === v.feeDate ? item.day : +v.feeDate.slice(8);
-  Object.assign(item, { amount: v.fee, next: v.feeDate, day: dayKept });
+  // A name you typed yourself stays.
+  const name = item.name.replace(/ (annual|monthly) fee$/, v.feeFreq === 'monthly' ? ' monthly fee' : ' annual fee');
+  Object.assign(item, { name, freq: v.feeFreq, amount: v.fee, next: v.feeDate, day: dayKept });
   if (!fee) state.recurring.push(item);
 }
 // Rates are kept with the day they started, so past interest never changes.
