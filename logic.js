@@ -1,0 +1,308 @@
+// Money rules. No screen code in here, so it can be tested on its own.
+// All amounts are whole centavos. All dates are 'YYYY-MM-DD' strings.
+
+const pad = n => String(n).padStart(2, '0');
+export const ymd = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+const daysInMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const clampDay = (y, m, d) => ymd(y, m, Math.min(d, daysInMonth(y, m)));
+const parts = s => [+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)];
+const utc = s => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d); };
+const fromUtc = t => { const d = new Date(t); return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); };
+
+export const todayStr = (d = new Date()) => ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+export const addDays = (s, n) => fromUtc(utc(s) + n * 864e5);
+export const diffDays = (a, b) => Math.round((utc(b) - utc(a)) / 864e5);
+export function addMonths(s, n, day) {
+  const [y, m, d] = parts(s);
+  const t = y * 12 + m - 1 + n;
+  return clampDay(Math.floor(t / 12), (t % 12) + 1, day || d);
+}
+
+let seq = 0;
+export const uid = () => Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 6);
+export const stamp = () => Date.now() * 1000 + (seq++ % 1000);
+
+// ---------- Time of day ----------
+export const clock = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// The time to show, or '' if unknown. Entries from before times existed use the
+// moment they were typed in, if that was on the same day.
+export function timeOf(t) {
+  if (t.time != null) return t.time;
+  const d = new Date((t.created || 0) / 1000);
+  return t.created && !t.recurringId && !t.planId && todayStr(d) === t.date ? clock(d) : '';
+}
+// Place within the day: by time, else by when it was typed in. Ones typed in on
+// a later day with no time go last.
+function placeInDay(t) {
+  if (!t.created) return '';
+  if (t.time) return t.time;
+  const d = new Date(t.created / 1000), day = todayStr(d);
+  return day === t.date ? clock(d) : day < t.date ? '' : '24:00';
+}
+export function inOrder(a, b) {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  const x = placeInDay(a), y = placeInDay(b);
+  return x === y ? a.created - b.created : x < y ? -1 : 1;
+}
+
+// ---------- Money ----------
+export function parseMoney(v) {
+  const s = String(v ?? '').replace(/[₱,\s]/g, '');
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  return Math.round(parseFloat(s) * 100);
+}
+
+// ---------- Periods ----------
+export function paydayPeriod(date, paydays) {
+  const starts = [];
+  for (let n = -2; n <= 2; n++) {
+    paydays.forEach((d, idx) => {
+      const [y, m] = parts(addMonths(date.slice(0, 8) + '01', n));
+      starts.push({ start: clampDay(y, m, d), idx });
+    });
+  }
+  starts.sort((a, b) => (a.start < b.start ? -1 : 1));
+  const i = starts.findLastIndex(s => s.start <= date);
+  return { ...starts[i], end: addDays(starts[i + 1].start, -1) };
+}
+export function monthPeriod(date) {
+  const start = date.slice(0, 8) + '01';
+  return { start, end: addDays(addMonths(start, 1), -1) };
+}
+
+// ---------- Balances ----------
+export function effects(t) {
+  switch (t.type) {
+    case 'expense': return [[t.accountId, -t.amount]];
+    case 'income':
+    case 'interest':
+    case 'adjust': return [[t.accountId, t.amount]];
+    case 'transfer': return [[t.accountId, -t.amount], [t.toAccountId, t.amount]];
+    case 'debt': return t.accountId ? [[t.accountId, t.sign * t.amount]] : [];
+    default: return [];
+  }
+}
+// The balance typed in when an account was added already includes everything
+// before that day, so older entries count as spending but don't move it again.
+export const deltaFor = (t, a) => (t.date < a.openDate && t.type !== 'adjust' ? 0 : effects(t).reduce((s, [id, d]) => (id === a.id ? s + d : s), 0));
+const opening = a => (a.type === 'card' ? -(a.openDue + a.openUnbilled) : a.opening);
+export const balance = (state, a) => state.tx.reduce((s, t) => s + deltaFor(t, a), opening(a));
+
+// ---------- Daily interest ----------
+// Based on the previous day's closing balance, less final withholding tax.
+export function dailyInterest(bal, r) {
+  if (bal <= 0) return 0;
+  const gross = Math.round((Math.min(bal, r.limit) * r.rate + Math.max(0, bal - r.limit) * r.rateAbove) / 100 / 365);
+  return gross - Math.round(gross * r.tax / 100);
+}
+const rateOn = (rates, day) => rates.findLast(r => r.from <= day) || rates[0];
+
+// Replays one account from the start: fills in daily interest, and makes each
+// "update balance" entry land exactly on the balance the user typed.
+function settleAccount(state, a, today) {
+  const live = a.interest?.on;
+  if (live) state.tx = state.tx.filter(t => !(t.type === 'interest' && t.accountId === a.id && t.date >= a.interest.start));
+  const events = state.tx.filter(t => deltaFor(t, a) !== 0 || (t.type === 'adjust' && t.accountId === a.id));
+  let bal = opening(a);
+  if (a.type === 'card') {
+    bal = -a.openDue;
+    events.push({ type: 'opening', date: a.unbilledDate, created: 0, amount: -a.openUnbilled });
+  }
+  events.sort((x, y) => (x.date === y.date && !!x.endOfDay - !!y.endOfDay) || inOrder(x, y));
+  let i = 0;
+  const applyBefore = day => {
+    for (; i < events.length && events[i].date < day; i++) {
+      const t = events[i];
+      if (t.type === 'adjust') { t.amount = t.target - bal; bal = t.target; }
+      else bal += t.type === 'opening' ? t.amount : deltaFor(t, a);
+    }
+  };
+  if (live) {
+    for (let d = a.interest.start; d <= today; d = addDays(d, 1)) {
+      applyBefore(d);
+      const amount = dailyInterest(bal, rateOn(a.interest.rates, d));
+      if (amount > 0) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, created: 0, amount, accountId: a.id });
+      bal += amount;
+    }
+  }
+  applyBefore('9999');
+}
+
+// ---------- Credit cards ----------
+export function lastStatement(day, today) {
+  const [y, m] = parts(today);
+  const s = clampDay(y, m, day);
+  return s <= today ? s : addMonths(today.slice(0, 8) + '01', -1, day);
+}
+export function cardInfo(state, a, today) {
+  const statement = lastStatement(a.statementDay, today);
+  const [y, m] = parts(statement);
+  let due = clampDay(y, m, a.dueDay);
+  if (due <= statement) due = addMonths(statement, 1, a.dueDay);
+  let billed = a.openDue + (a.unbilledDate <= statement ? a.openUnbilled : 0);
+  let paid = 0;
+  for (const t of state.tx) {
+    const d = deltaFor(t, a);
+    if (t.date <= statement) billed -= d;
+    else if (d > 0) paid += d;
+  }
+  const remaining = Math.max(0, billed - paid);
+  const owed = -balance(state, a);
+  return {
+    statement, due, billed, remaining, owed,
+    unbilled: owed - remaining,
+    nextStatement: addMonths(statement, 1, a.statementDay),
+    available: a.limit ? a.limit - owed : null,
+    status: remaining <= 0 ? 'clear' : due < today ? 'overdue' : 'due',
+  };
+}
+
+// ---------- Recurring ----------
+export function nextOccurrence(r, date, paydays) {
+  if (r.freq === 'weekly') return addDays(date, 7);
+  if (r.freq === 'payday') return addDays(paydayPeriod(date, paydays).end, 1);
+  return addMonths(date, r.freq === 'yearly' ? 12 : 1, r.day);
+}
+export const monthlyCost = r => r.amount * ({ weekly: 52 / 12, payday: 2, monthly: 1, yearly: 1 / 12 })[r.freq];
+
+export function recurringTx(r, date, amount = r.amount) {
+  return { id: uid(), type: r.type, date, created: stamp(), amount, accountId: r.accountId, categoryId: r.categoryId, name: r.name, recurringId: r.id, time: '' };
+}
+
+// ---------- Pay later ----------
+export function planInfo(state, p) {
+  const paid = Math.min(p.count, p.paidBefore + state.tx.reduce((n, t) => n + (t.planId === p.id ? t.times || 1 : 0), 0));
+  return { paid, left: p.count - paid, remaining: (p.count - paid) * p.amount, next: paid < p.count ? addMonths(p.first, paid, p.day) : null };
+}
+export const planName = p => (p.provider ? `${p.provider}: ${p.name}` : p.name);
+// How many unpaid installments are due by a date.
+export function planDue(state, p, by) {
+  const { paid } = planInfo(state, p);
+  let k = paid;
+  while (k < p.count && addMonths(p.first, k, p.day) <= by) k++;
+  return k - paid;
+}
+// A pay later account's next bill covers everything due in the same month as
+// its earliest unpaid installment, plus anything already overdue.
+export function billEnd(state, plans, today) {
+  const next = plans.map(p => planInfo(state, p).next).filter(Boolean).sort()[0];
+  if (!next) return null;
+  const [y, m] = parts(next), end = clampDay(y, m, 31);
+  return end > today ? end : today;
+}
+export function planTx(p, date, times = 1) {
+  return { id: uid(), type: 'expense', date, created: stamp(), amount: p.amount * times, accountId: p.accountId, categoryId: p.categoryId, name: planName(p), planId: p.id, time: '', ...(times > 1 && { times }) };
+}
+
+// ---------- Utang ----------
+export const debtLeft = (state, d) => d.amount - state.tx.reduce((s, t) => s + (t.debtId === d.id && t.role === 'pay' ? t.amount : 0), 0);
+
+// Brings everything up to date. Runs when the app opens and after every change.
+export function settle(state, today) {
+  for (const r of state.recurring) {
+    for (let n = 0; r.auto && r.next <= today && n < 600; n++) {
+      state.tx.push(recurringTx(r, r.next));
+      r.next = nextOccurrence(r, r.next, state.settings.paydays);
+    }
+  }
+  for (const p of state.plans) {
+    for (let info = planInfo(state, p); p.auto && info.next && info.next <= today; info = planInfo(state, p)) {
+      state.tx.push(planTx(p, info.next));
+    }
+  }
+  for (const a of state.accounts) settleAccount(state, a, today);
+  return state;
+}
+
+// ---------- What's due ----------
+export function needsYou(state, today) {
+  const out = [];
+  for (const r of state.recurring) if (!r.auto && r.next <= today) out.push({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: r.amount, income: r.type === 'income' });
+  for (const p of state.plans) {
+    const { paid } = planInfo(state, p);
+    for (let k = paid; !p.auto && k < p.count && addMonths(p.first, k, p.day) <= today; k++)
+      out.push({ kind: 'plan', id: p.id, name: planName(p), date: addMonths(p.first, k, p.day), amount: p.amount, n: k + 1, of: p.count });
+  }
+  for (const d of state.debts) {
+    const left = debtLeft(state, d);
+    if (d.dir === 'owe' && d.due && d.due <= today && left > 0) out.push({ kind: 'debt', id: d.id, name: d.person, date: d.due, amount: left });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+// Card bills are left out: they show with the account, and they already include
+// any subscription charged to the card.
+export function upcoming(state, today, end) {
+  const out = [];
+  for (const r of state.recurring) {
+    if (r.type !== 'expense') continue;
+    for (let d = r.next, n = 0; d <= end && n < 60; d = nextOccurrence(r, d, state.settings.paydays), n++)
+      out.push({ kind: 'recurring', id: r.id, name: r.name, date: d, amount: r.amount, auto: r.auto });
+  }
+  for (const p of state.plans) {
+    const { paid } = planInfo(state, p);
+    for (let k = paid; k < p.count; k++) {
+      const d = addMonths(p.first, k, p.day);
+      if (d > end) break;
+      out.push({ kind: 'plan', id: p.id, name: planName(p), date: d, amount: p.amount, n: k + 1, of: p.count });
+    }
+  }
+  for (const d of state.debts) {
+    const left = debtLeft(state, d);
+    if (d.dir === 'owe' && d.due && d.due <= end && left > 0) out.push({ kind: 'debt', id: d.id, name: d.person, date: d.due, amount: left });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+// ---------- Totals ----------
+export function totals(state, start, end) {
+  const byCat = {};
+  let spent = 0, income = 0, interest = 0;
+  for (const t of state.tx) {
+    if (t.date < start || t.date > end) continue;
+    if (t.type === 'expense') { spent += t.amount; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount; }
+    if (t.type === 'income') income += t.amount;
+    if (t.type === 'interest') interest += t.amount;
+  }
+  return { spent, income, interest, byCat };
+}
+// ---------- Starting data and backups ----------
+const cat = (id, icon, name, type = 'expense') => ({ id, icon, name, type });
+export function freshState() {
+  return {
+    app: 'kinsenas', version: 1,
+    settings: { paydays: [15, 30], hide: false, lastBackup: null, lastAccount: null },
+    categories: [
+      cat('groceries', '🛒', 'Groceries'), cat('food', '🍜', 'Eating out'), cat('transport', '🚌', 'Transport'),
+      cat('bills', '💡', 'Utilities'), cat('load', '📶', 'Load & data'), cat('subs', '📺', 'Subscriptions'),
+      cat('shopping', '🛍️', 'Shopping'), cat('home', '🏠', 'Rent & home'), cat('health', '💊', 'Health'),
+      cat('family', '💛', 'Family'), cat('fun', '🎬', 'Fun'), cat('fees', '🏦', 'Bank fees'), cat('other', '📦', 'Other'),
+      cat('salary', '💼', 'Salary', 'income'), cat('bonus', '🎁', '13th month & bonus', 'income'),
+      cat('side', '💻', 'Side income', 'income'), cat('otherin', '💰', 'Other income', 'income'),
+    ],
+    accounts: [], tx: [], recurring: [], plans: [], debts: [],
+  };
+}
+export function readBackup(text) {
+  let s;
+  try { s = JSON.parse(text); } catch { return null; }
+  const lists = ['categories', 'accounts', 'tx', 'recurring', 'plans', 'debts'];
+  const ok = s && s.app === 'kinsenas' && s.version === 1 && lists.every(k => Array.isArray(s[k]))
+    && Array.isArray(s.settings?.paydays) && s.settings.paydays.length === 2
+    && s.tx.every(t => Number.isInteger(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date));
+  return ok ? s : null;
+}
+
+// Adds subcategory spending into its category. `own` is what was logged on the
+// category itself. Sorted from most to least spent.
+export function groupCats(byCat, categories) {
+  const known = new Map(categories.map(c => [c.id, c])), out = new Map();
+  for (const [id, sum] of Object.entries(byCat)) {
+    const parent = known.get(id)?.parentId, top = known.has(parent) ? parent : id;
+    if (!out.has(top)) out.set(top, { id: top, sum: 0, own: 0, subs: [] });
+    const g = out.get(top);
+    g.sum += sum;
+    if (top === id) g.own += sum; else g.subs.push({ id, sum });
+  }
+  for (const g of out.values()) g.subs.sort((a, b) => b.sum - a.sum);
+  return [...out.values()].sort((a, b) => b.sum - a.sum);
+}
