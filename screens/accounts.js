@@ -59,7 +59,8 @@ function cardBox(a) {
 function feeRow(fee) {
   const days = L.diffDays(today, fee.next), late = days < 0;
   if (fee.auto || days > (fee.freq === 'yearly' ? 60 : 7)) {
-    return row({ action: 'bill', id: fee.id, chip: '', title: fee.name, note: `Due ${day(fee.next)}`, amount: money(fee.amount) });
+    const note = fee.auto && fee.freq === 'monthly' ? `On your ${day(fee.next)} statement` : `Due ${day(fee.next)}`;
+    return row({ action: 'bill', id: fee.id, chip: '', title: fee.name, note, amount: money(fee.amount) });
   }
   return `<div class="row"><span class="grow"><span class="t">${esc(fee.name)}</span><span class="s num ${late ? 'bad' : ''}">${money(fee.amount)}, ${late ? 'was due' : 'due'} ${dueWhen(fee.next)}</span></span><button type="button" class="btn sm soft" data-a="confirm" data-id="${esc(fee.id)}">Mark charged</button></div>`;
 }
@@ -165,11 +166,9 @@ export function accountForm(a) {
       ...(own.length ? [payFromField] : []),
       ...(a ? [] : openingDebt),
       { key: 'limit', label: 'Credit limit (optional)', type: 'money', showIf: forCard },
-      [
-        { key: 'fee', label: 'Card fee (optional)', type: 'money', showIf: forCard },
-        { key: 'feeDate', label: 'Next charged on', type: 'date', showIf: hasFee },
-      ],
+      { key: 'fee', label: 'Card fee (optional)', type: 'money', showIf: forCard },
       { key: 'feeFreq', label: 'Fee is charged', type: 'seg', options: [['yearly', 'Yearly'], ['monthly', 'Monthly']], showIf: hasFee },
+      { key: 'feeDate', label: 'Next charged on', type: 'date', showIf: v => hasFee(v) && v.feeFreq === 'yearly' },
       { key: 'earn', label: 'Add daily interest automatically', type: 'seg', options: [['no', 'No'], ['yes', 'Yes']], showIf: canEarn },
       [percent('rate', 'Interest per year, %'), percent('tax', 'Tax on interest, %')],
       [{ key: 'tier', label: 'Up to this balance', type: 'money', required: true, showIf: earns }, percent('rateAbove', 'Rate above that, %')],
@@ -185,8 +184,7 @@ export function accountForm(a) {
     check(v) {
       if (!forCard(v)) return {};
       if (v.statementDay === v.dueDay) return { dueDay: 'This should differ from the statement day.' };
-      const monthly = v.feeFreq === 'monthly';
-      if (v.fee && v.feeDate < L.addDays(today, monthly ? -31 : -400)) return { feeDate: `Pick a date within the past ${monthly ? 'month' : 'year'}.` };
+      if (v.feeDate && v.feeDate < L.addDays(today, -400)) return { feeDate: 'Pick a date within the past year.' };
       return {};
     },
     danger: a && { label: 'Remove account', run: () => removeAccount(a) },
@@ -216,19 +214,28 @@ function saveCardDetails(account, v, isNew) {
     unbilledDate: billedToday ? L.addDays(today, 1) : today,
   });
 }
-// A card's fee is a yearly or monthly bill, so it's also in Bills. It asks first,
-// because banks often waive it.
+// A card's fee is a bill, so it's also in Bills. A monthly one comes with every
+// statement, so it's added on that day by itself. A yearly one asks first, because
+// banks often waive it.
 function saveCardFee(account, v, fee) {
   if (!v.fee) {
     state.recurring = state.recurring.filter(r => r !== fee);
     return;
   }
   const item = fee || { id: L.uid(), type: 'expense', name: `${v.name} annual fee`, auto: false, accountId: account.id, categoryId: 'fees' };
-  // Keep "the 31st" when only the amount of a shortened date was edited.
-  const dayKept = item.next === v.feeDate ? item.day : +v.feeDate.slice(8);
+  const was = { ...item }, monthly = v.feeFreq === 'monthly';
   // A name you typed yourself stays.
-  const name = item.name.replace(/ (annual|monthly) fee$/, v.feeFreq === 'monthly' ? ' monthly fee' : ' annual fee');
-  Object.assign(item, { name, freq: v.feeFreq, amount: v.fee, next: v.feeDate, day: dayKept });
+  const name = item.name.replace(/ (annual|monthly) fee$/, monthly ? ' monthly fee' : ' annual fee');
+  Object.assign(item, { name, freq: v.feeFreq, amount: v.fee });
+  if (monthly) {
+    const day = account.statementDay, onStatement = was.freq === 'monthly' && was.day === day;
+    const next = onStatement ? was.next : L.addMonths(L.lastStatement(day, today), 1, day);
+    Object.assign(item, { next, day, auto: true });
+  } else {
+    // Keep "the 31st" when only the amount of a shortened date was edited.
+    const day = was.next === v.feeDate ? was.day : +v.feeDate.slice(8);
+    Object.assign(item, { next: v.feeDate, day, auto: was.freq === 'yearly' && was.auto });
+  }
   if (!fee) state.recurring.push(item);
 }
 // Rates are kept with the day they started, so past interest never changes.
