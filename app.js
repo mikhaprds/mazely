@@ -8,6 +8,39 @@ const ui = { tab: 'home', view: 'summary', anchor: today, bills: 'due', cats: 'e
 const $ = s => document.querySelector(s);
 const view = $('#view'), sheet = $('#sheet'), toastEl = $('#toast');
 
+// On the Home Screen this should feel like an app, so pinching doesn't zoom it.
+// In a browser tab zooming still works.
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+  document.documentElement.classList.add('installed');
+  $('meta[name=viewport]').content += ', maximum-scale=1, user-scalable=no';
+  const stop = e => e.preventDefault();
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, stop, { passive: false });
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) stop(e); }, { passive: false });
+}
+
+// ---------- Motion ----------
+// Short on purpose, and off when the phone is set to Reduce Motion.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = 'cubic-bezier(.2, .8, .2, 1)';
+const move = (el, frames, ms = 200, more) => (calm.matches || !el?.animate ? null : el.animate(frames, { duration: ms, easing: EASE, ...more }));
+// iPhones only show the pressed look of a button when something listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
+// Runs a change, then eases the drawer to its new height and slides the white
+// part of a Spending | Income style switch from the old choice to the new one.
+let segFrom = null;
+const segOn = seg => seg?.querySelector('[aria-pressed=true], label:has(:checked)');
+document.addEventListener('pointerdown', e => { const on = segOn(e.target.closest('.seg')); segFrom = on && { x: on.getBoundingClientRect().left, key: on.dataset.a || on.querySelector('input').name }; }, true);
+function smooth(change) {
+  const before = sheet.open ? sheet.offsetHeight : 0;
+  change();
+  const after = sheet.open ? sheet.offsetHeight : 0;
+  if (before && after && Math.abs(after - before) > 2) move(sheet, [{ height: before + 'px' }, { height: after + 'px' }], 220);
+  if (!segFrom) return;
+  const on = [...document.querySelectorAll('.seg')].map(segOn).find(x => x && (x.dataset.a || x.querySelector('input').name) === segFrom.key);
+  const dx = on ? segFrom.x - on.getBoundingClientRect().left : 0;
+  if (Math.abs(dx) > 2) { segFrom = null; move(on, [{ transform: `translateX(${dx}px)` }, { transform: 'none' }], 220, { pseudoElement: '::before' }); }
+}
+
 // ---------- Formatting ----------
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const php = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -143,11 +176,15 @@ async function persist() {
   catch { toast("Couldn't save. Free up some iPhone storage, then try again."); }
 }
 function commit(fn, msg) {
+  const had = new Set(state.tx.map(t => t.id));
   undoJson = JSON.stringify(state);
   fn();
   L.settle(state, today);
   persist();
   render();
+  // Something just added eases into the list.
+  const fresh = [...view.querySelectorAll('[data-a=tx]')].filter(x => !had.has(x.dataset.id));
+  if (fresh.length < 4) for (const x of fresh) move(x, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 320, { delay: 120, fill: 'backwards' });
   if (msg) toast(msg, true);
 }
 const timeFor = date => (date === L.todayStr() ? L.clock() : '');
@@ -421,15 +458,42 @@ function render() {
   const b = (k, l) => `<button data-a="tab" data-id="${k}" ${at === k ? 'aria-current="page"' : ''}>${svg(k)}${l}</button>`;
   $('#nav').innerHTML = `<div>${b('home', 'Home')}${b('spending', 'Spending')}<button class="add" data-a="add" aria-label="Add expense, income, or transfer">${svg('plus')}</button>${b('bills', 'Bills')}${b('accounts', 'Accounts')}</div>`;
 }
-const go = tab => { ui.tab = tab; render(); scrollTo(0, 0); };
+// Going into Settings slides in from the right, and back from the left.
+const DEPTH = { settings: 1, categories: 2 };
+let entering;
+function go(tab) {
+  const d = Math.sign((DEPTH[tab] || 0) - (DEPTH[ui.tab] || 0));
+  ui.tab = tab; render(); scrollTo(0, 0);
+  move(view, [{ opacity: 0, transform: d ? `translateX(${d * 28}px)` : 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 220);
+  document.body.classList.add('enter');
+  clearTimeout(entering); entering = setTimeout(() => document.body.classList.remove('enter'), 600);
+}
 
 // ---------- Sheets ----------
 function show(title, body, { save, edit } = {}) {
+  const other = sheet.open && $('#sheet-title')?.textContent !== title;
   sheet.innerHTML = `<form novalidate><div class="sheet-top">${save ? '<button type="button" class="link" data-a="close">Cancel</button>' : iconBtn('x', 'close', '', 'Close')}<h2 id="sheet-title" tabindex="-1" autofocus>${h(title)}</h2>${save ? `<button class="btn sm">${save}</button>` : edit ? iconBtn('edit', ...edit, 'Edit') : '<span></span>'}</div><div class="body">${body}</div></form>`;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+  if (other) move(sheet.querySelector('.body'), [{ opacity: 0 }, { opacity: 1 }], 180);
 }
-const close = () => sheet.open && sheet.close();
+// Closes at once, so whatever comes next isn't held up, while what was in the
+// drawer slides away in a stand-in.
+function close() {
+  if (!sheet.open) return;
+  const box = sheet.getBoundingClientRect(), top = sheet.scrollTop, form = sheet.firstElementChild;
+  sheet.close();
+  if (calm.matches || !form) return;
+  const ghost = Object.assign(document.createElement('div'), { className: 'leaving', inert: true }), panel = document.createElement('div');
+  ghost.setAttribute('aria-hidden', 'true');
+  panel.style.cssText = `top:${box.top}px;left:${box.left}px;width:${box.width}px;height:${box.height}px`;
+  panel.append(form); ghost.append(panel); document.body.append(ghost);
+  panel.scrollTop = top;
+  move(ghost, [{ backgroundColor: 'rgb(0 0 0 / .55)' }, { backgroundColor: 'rgb(0 0 0 / 0)' }], 200, { fill: 'forwards' });
+  move(panel, [{ transform: 'none' }, { transform: `translateY(${innerHeight - box.top}px)` }], 200, { easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
+  setTimeout(() => ghost.remove(), 200);
+}
+sheet.addEventListener('cancel', e => { if (e.target === sheet) { e.preventDefault(); close(); } });
 // Drawers sit at the bottom, so they move up when the keyboard opens.
 const vv = window.visualViewport;
 function lift() {
@@ -486,6 +550,7 @@ function refreshIcon() {
 }
 function setIcon(icon) {
   const el = iconEl(), name = $('#f-name');
+  if (!el) return; // the drawer was closed while a picture was still loading
   el.value = icon; $(`#${el.id}-e`).textContent = '';
   // Picking an app first fills in its name too.
   if (el.id === 'f-icon' && icon.startsWith('app:') && !name.value.trim()) name.value = APPS[icon.slice(4)][0];
@@ -513,7 +578,7 @@ async function uploadIcon(file) {
     g.drawImage(img, (n - w) / 2, (n - t) / 2, w, t);
     const png = c.toDataURL('image/png');
     setIcon(png.length < 40000 ? png : c.toDataURL('image/jpeg', 0.88));
-  } catch { $(`#${iconEl().id}-e`).textContent = "That image couldn't be opened. Try a JPG or PNG, or a screenshot of it."; }
+  } catch { if (iconEl()) $(`#${iconEl().id}-e`).textContent = "That image couldn't be opened. Try a JPG or PNG, or a screenshot of it."; }
 }
 // Category picker: a grid that folds into one row once a category is chosen, with
 // its subcategories below. Tapping a chosen subcategory again clears it.
@@ -1179,10 +1244,10 @@ const actions = {
 document.addEventListener('click', e => {
   if (e.target === sheet) return close();
   const b = e.target.closest('[data-a]');
-  if (b) actions[b.dataset.a](b.dataset);
+  if (b) smooth(() => actions[b.dataset.a](b.dataset));
 });
 // Fold the grid after a tap. The tap reaches the label first, then picks the category.
-sheet.addEventListener('click', e => { const l = e.target.tagName !== 'INPUT' && e.target.closest('.cats label'); if (l) setTimeout(() => l.isConnected && openCats(l.closest('[data-f]').dataset.f, false)); });
+sheet.addEventListener('click', e => { const l = e.target.tagName !== 'INPUT' && e.target.closest('.cats label'); if (l) setTimeout(() => l.isConnected && smooth(() => openCats(l.closest('[data-f]').dataset.f, false))); });
 // Enter in the "new category" box adds it instead of saving the whole form.
 // Return on a transaction's name goes on to the amount instead of saving.
 sheet.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.id === 'f-name' && $('#f-amount') && !$('#f-amount').value) { e.preventDefault(); $('#f-amount').focus(); } });
@@ -1192,11 +1257,13 @@ sheet.addEventListener('input', e => {
   if (e.target.id === 'icon-emoji' && !e.isComposing) return typeEmoji(e.target);
   if (!form || !e.target.name) return;
   if (e.target.type === 'checkbox') for (const x of sheet.querySelectorAll(`[name="${e.target.name}"]`)) if (x !== e.target) x.checked = false;
-  form.onInput?.(e.target.name, e.target.value, (k, val) => {
-    const el = sheet.querySelector('form').elements[k];
-    if (el) el.value = val;
+  smooth(() => {
+    form.onInput?.(e.target.name, e.target.value, (k, val) => {
+      const el = sheet.querySelector('form').elements[k];
+      if (el) el.value = val;
+    });
+    refreshForm();
   });
-  refreshForm();
 });
 sheet.addEventListener('change', e => { if (e.target.id === 'icon-file' && e.target.files[0]) { uploadIcon(e.target.files[0]); e.target.value = ''; } });
 view.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restoreFile(e.target.files[0]); e.target.value = ''; } });
