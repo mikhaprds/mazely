@@ -1,10 +1,10 @@
 // Keeps a copy of the app on the phone so it opens without signal.
 // Change VERSION whenever any file changes, so phones pick up the update, and add
 // new files to the lists below.
-const VERSION = 'kinsenas-108';
+const VERSION = 'kinsenas-109';
 
-const UI = ['category-field', 'category-match', 'dom', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'mouse-drag', 'over-form', 'parts', 'phosphor', 'router', 'sheet', 'state', 'swipe-back'];
-const SCREENS = ['accounts', 'bills', 'categories', 'home', 'pay-later', 'recurring', 'settings', 'spending', 'transaction', 'utang'];
+const UI = ['category-field', 'category-match', 'charts', 'dom', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'mouse-drag', 'over-form', 'parts', 'phosphor', 'reorder', 'router', 'sheet', 'state', 'swipe-back', 'theme'];
+const SCREENS = ['accounts', 'arrange', 'bills', 'budgets', 'categories', 'goals', 'hello', 'home', 'pay-later', 'recurring', 'settings', 'spending', 'spreadsheet', 'transaction', 'upcoming', 'utang'];
 const BANKS = [
   'bdo', 'bpi', 'chinabank', 'eastwest', 'gcash', 'gotyme', 'landbank', 'maribank', 'maya',
   'metrobank', 'pnb', 'rcbc', 'securitybank', 'tonik', 'unionbank',
@@ -18,8 +18,8 @@ const APPS = [
   'tiktok', 'viu', 'watsons', 'youtube', 'ytmusic', 'zalora',
 ];
 const FILES = [
-  './', 'index.html', 'styles.css', 'manifest.json', 'app.js', 'logic.js', 'sample.js', 'store.js',
-  'fonts/jakarta.woff2', 'fonts/jakarta-ext.woff2',
+  './', 'index.html', 'styles.css', 'manifest.json', 'app.js', 'csv.js', 'logic.js', 'sample.js', 'store.js',
+  'fonts/inter.woff2', 'fonts/inter-ext.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/splash-light.png', 'icons/splash-dark.png',
   ...UI.map(name => `ui/${name}.js`),

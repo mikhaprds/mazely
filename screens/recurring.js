@@ -2,16 +2,16 @@
 import * as L from '../logic.js';
 import { esc, toast } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
-import { day, dueWhen, isLate, money, overdue } from '../ui/format.js';
+import { day, dueWhen, isLate, money, overdue, plural } from '../ui/format.js';
 import { accName, accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor } from '../ui/lookups.js';
-import { catChip, iconBtn } from '../ui/icons.js';
-import { accLabel, card, details, doneTag, dueStatus, empty, figure, muted, payWithLine, row, section } from '../ui/parts.js';
+import { catChip, iconBtn, svg } from '../ui/icons.js';
+import { accLabel, accTag, card, details, doneTag, dueStatus, empty, figure, muted, payWithLine, row, section } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { chooseUsual, fieldBox, openForm, payWith, typedValues } from '../ui/form.js';
 import { accountForm, dayOfMonth } from './accounts.js';
 import { addDebt, debtFields } from './utang.js';
 
-const REPEATS = { payday: 'Every payday', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
+const REPEATS = { payday: 'Every payday', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly', once: 'One time' };
 
 export const isIncome = r => r.type === 'income';
 export function isSubscription(r) {
@@ -22,42 +22,44 @@ const late = r => !isIncome(r) && isLate(r.next);
 const doneWord = r => (isIncome(r) ? 'Received' : isCardFee(r) ? 'Charged' : 'Paid');
 
 // Anything that repeats, and when it's next. Payments already made are in the transactions.
-function recurringRow(r) {
+function recurringRow(r, withAccount) {
   // Most things are monthly, so only the others say how often they repeat. Whether
   // it's logged automatically is on the item's own page.
+  const off = L.daysOff(L.leavesOn(r, r.next)), date = late(r) ? overdue(r.next) : day(r.next) + (off ? `, ${plural(off, 'day')} unpaid` : '');
   return row({
     action: 'bill',
     id: r.id,
     chip: catChip(catOf(r.categoryId)),
     title: r.name,
-    note: late(r) ? overdue(r.next) : day(r.next),
+    note: withAccount ? { html: `<span>${date}</span>${accTag(accOf(r.accountId))}` } : date,
     late: late(r),
-    amount: money(r.amount),
+    amount: money(L.amountOn(r)),
     small: r.freq === 'monthly' ? '' : REPEATS[r.freq],
   });
 }
 // The rows of a list in the order they're due, and what they add up to in a month.
-function listOf(list) {
+function listOf(list, withAccount) {
   list.sort((a, b) => (a.next < b.next ? -1 : 1));
   // One monthly item already shows its own amount.
   const showTotal = list.length > 1 || list[0]?.freq !== 'monthly';
   const monthly = Math.round(sum(list, L.monthlyCost) / 100) * 100;
-  return { rows: card(list.map(recurringRow).join('')), total: showTotal ? `${money(monthly)} a month` : '' };
+  return { rows: card(list.map(r => recurringRow(r, withAccount)).join('')), total: showTotal ? `${money(monthly)} a month` : '' };
 }
-// Shown in Spending.
+// Shown in Accounts, under where it goes.
 export function incomeSection() {
-  const list = state.recurring.filter(isIncome);
-  if (!list.length) return '';
+  const all = state.recurring.filter(isIncome), list = all.filter(r => r.freq !== 'once'), once = all.filter(r => r.freq === 'once');
+  const coming = once.length ? section('Upcoming income', listOf(once).rows) : '';
+  if (!list.length) return coming;
   const { rows, total } = listOf(list);
   const side = `<span class="side">${total && `<span class="muted num">${total}</span>`}${iconBtn('plus', 'addBill', 'income', 'Add income')}</span>`;
-  return section('Regular income', rows, side);
+  return coming + section('Regular income', rows, side);
 }
 export function subscriptionsTab() {
   const list = state.recurring.filter(isSubscription);
   if (!list.length) {
     return `<section>${empty('📺', 'No subscriptions yet', 'Add things like Netflix, Spotify, or iCloud+.', '<button class="btn" data-a="addBill" data-id="expense">Add one</button>')}</section>`;
   }
-  const { rows, total } = listOf(list);
+  const { rows, total } = listOf(list, true);
   return total ? section(`<span class="num">${total}</span>`, rows) : `<section>${rows}</section>`;
 }
 
@@ -66,34 +68,81 @@ const accountWord = r => (isIncome(r) ? 'Goes to' : isCardFee(r) ? 'Charged to' 
 // is what was really paid.
 function showBill(r) {
   const income = isIncome(r), fee = isCardFee(r), paid = L.settledBy(state, r, today), id = esc(r.id), word = doneWord(r).toLowerCase();
-  const amount = (paid || r).amount, usual = accOf(r.accountId);
+  const amount = paid ? paid.amount : L.amountOn(r), usual = accOf(r.accountId);
   let status = income ? muted(`Expected ${dueWhen(r.next)}`) : dueStatus(r.next);
   if (paid) status = doneTag(`${doneWord(r)} ${day(paid.date)}${income || fee ? '' : ` with ${esc(accName(accOf(paid.accountId)))}`}`);
   const top = figure(money(amount), status) + details([
     // A card's fee always goes on that card.
     fee ? { label: accountWord(r), value: accLabel(usual) } : payWithLine('billAccount', r.id, usual, accountWord(r)),
-    paid && { label: income ? 'Next' : 'Next payment', value: day(r.next) + (r.amount === amount ? '' : `, ${money(r.amount)}`) },
-    { label: 'Repeats', value: REPEATS[r.freq] + (r.auto ? ', logged for you' : '') },
+    paid && { label: income ? 'Next' : 'Next payment', value: day(r.next) + (L.amountOn(r) === amount ? '' : `, ${money(L.amountOn(r))}`) },
+    r.leaves?.length && { label: 'Usual pay', value: money(r.amount) },
+    ...(r.leaves || []).map(l => ({ action: 'editLeave', id: `${r.id}|${l.id}`, label: 'Unpaid leave' + svg('edit'), note: `From the pay on ${day(l.date > r.next ? l.date : r.next)}`, value: money(-l.amount), under: plural(l.days, 'day') })),
+    { label: 'Repeats', value: (r.freq === 'once' ? 'No, one time' : REPEATS[r.freq]) + (r.auto ? ', logged for you' : '') },
+    r.more?.note && { label: 'Note', value: esc(r.more.note) },
   ]);
   // Once this one is paid, the button says which one it's for, so nothing is paid twice. What's
   // logged automatically needs no button then.
   const mark = r.auto && paid ? '' : `<button type="button" class="btn wide ${r.auto || paid ? 'soft' : ''}" data-a="confirm" data-id="${id}">Mark ${paid ? day(r.next) + ' ' : ''}as ${word}</button>`;
   const stop = isCardFee(r) ? '' : `<button type="button" class="link stop" data-a="stopRecurring" data-id="${id}">${stopLabel(r)}</button>`;
-  show(r.name, top + mark + stop, { edit: ['editRecurring', r.id] });
+  const leave = income && r.freq !== 'once' ? `<button type="button" class="btn soft wide" data-a="addLeave" data-id="${id}">Add unpaid leave</button>` : '';
+  show(r.name, top + mark + leave + stop, { edit: ['editRecurring', r.id] });
 }
-const stopLabel = r => (isSubscription(r) ? 'Cancel subscription' : isIncome(r) ? 'Stop this income' : 'Stop this bill');
+const stopLabel = r => (r.freq === 'once' ? 'Delete this one' : isSubscription(r) ? 'Cancel subscription' : isIncome(r) ? 'Stop this income' : 'Stop this bill');
 // It's only taken off the list here, so a subscription still has to be canceled with
 // the company.
 function stopRecurring(r) {
-  const message = isSubscription(r) ? `Removed. Cancel it in ${r.name} too.` : `${r.name} stopped. Past entries stay.`;
+  const message = r.freq === 'once' ? `${r.name} deleted` : isSubscription(r) ? `Removed. Cancel it in ${r.name} too.` : `${r.name} stopped. Past entries stay.`;
   close();
   commit(() => { state.recurring = state.recurring.filter(x => x !== r); }, message);
+}
+
+// Days without pay, which come off one of the next few pays. `leave` is the one to edit.
+function leaveForm(r, leave) {
+  const dates = [r.next];
+  while (dates.length < 3) dates.push(L.nextOccurrence(r, dates.at(-1), state.settings.paydays));
+  const rate = leave ? Math.round(leave.amount / leave.days) : L.dayRate(r);
+  // What the pay on a date would be without this one.
+  const before = date => L.amountOn({ ...r, leaves: (r.leaves || []).filter(l => l !== leave) }, date);
+  const cost = (days, perDay) => Math.round(days * perDay);
+  const back = () => showBill(r);
+  openForm({
+    title: leave ? 'Edit unpaid leave' : 'Unpaid leave',
+    values: { days: leave?.days ?? 1, rate, date: leave && leave.date > r.next ? leave.date : r.next },
+    fields: [
+      [
+        { key: 'days', label: 'Days without pay', type: 'decimal', min: .5, max: 31 },
+        { key: 'rate', label: 'Pay for one day', type: 'money', required: true },
+      ],
+      { key: 'why', type: 'html', html: `<p class="hint" style="margin-top:-12px">${r.dayRate || leave ? 'This is what you used before.' : `This is from ${money(L.monthlyCost(r))} a month and 261 workdays a year.`} Change it if your payslip says something else.</p>` },
+      { key: 'date', label: 'Comes off the pay on', type: 'seg', options: dates.map(d => [d, day(d)]) },
+      { key: 'result', type: 'html', html: '<div class="card details"><div><span>You’ll receive</span><span class="value num"><span id="leave-left"></span></span></div></div>' },
+    ],
+    refresh(typed) {
+      const off = cost(+typed.days || 0, L.parseMoney(typed.rate || '') || 0);
+      document.getElementById('leave-left').textContent = money(Math.max(0, before(typed.date) - off));
+    },
+    check: v => (cost(v.days, v.rate) > before(v.date) ? { days: 'This is more than the whole pay.' } : {}),
+    danger: leave && { label: 'Remove this leave', ask: 'Remove?', run() {
+      close();
+      commit(() => { r.leaves = r.leaves.filter(l => l !== leave); }, 'Leave removed');
+      back();
+    } },
+    save(v) {
+      commit(() => {
+        const item = { id: leave?.id || L.uid(), date: v.date, days: v.days, amount: cost(v.days, v.rate) };
+        r.leaves = [...(r.leaves || []).filter(l => l !== leave), item].sort((a, b) => (a.date < b.date ? -1 : 1));
+        // Yours is kept for next time.
+        if (v.rate !== rate) r.dayRate = v.rate;
+      }, `${plural(v.days, 'day')} of unpaid leave saved`);
+      back();
+    },
+  });
 }
 
 // Two days that are at least 5 days apart.
 const canBePaydays = (a, b) => a >= 1 && b <= 31 && b - a >= 5 && a + 31 - b >= 5;
 // `r` is the one to edit. A new one can also be an utang: `kind` is what's chosen first.
-// From Spending it's always income.
+// From the income list it's always income.
 function recurringForm(r, kind = 'expense') {
   const all = accounts(), canRepeat = all.length > 0;
   if (!canRepeat && kind !== 'utang') {
@@ -120,7 +169,7 @@ function recurringForm(r, kind = 'expense') {
       person,
       { key: 'amount', label: 'Amount', type: 'money', required: true },
       [date, due],
-      { key: 'freq', label: 'Repeats', type: 'seg', options: [['monthly', 'Monthly'], ['payday', 'Payday'], ['weekly', 'Weekly'], ['yearly', 'Yearly']], showIf: repeats },
+      { key: 'freq', label: 'Repeats', type: 'seg', options: [['monthly', 'Monthly'], ['payday', 'Payday'], ['weekly', 'Weekly'], ['yearly', 'Yearly'], ['once', 'Once']], showIf: repeats },
       [dayOfMonth('payA', 'First payday', onPaydays), dayOfMonth('payB', 'Second payday', onPaydays)],
       { key: 'next', label: 'Next date', type: 'date', showIf: repeats },
       { key: 'auto', label: 'On that date', type: 'seg', options: [['yes', 'Log it for me'], ['no', 'Ask me first']], hint: 'Ask first is best for bills that change, like Meralco or Maynilad.', showIf: repeats },
@@ -154,6 +203,9 @@ function recurringForm(r, kind = 'expense') {
       const item = r || { id: L.uid() };
       // Keep "the 31st" when only other details of a shortened date were edited.
       const sameDate = r && r.next === v.next;
+      // A new date or amount moves the leave with it, and a day's pay is worked out again.
+      if (r?.leaves && !sameDate) r.leaves = r.leaves.map(l => (l.date <= r.next ? { ...l, date: v.next } : l));
+      if (r && (r.amount !== v.amount || r.freq !== v.freq)) delete r.dayRate;
       Object.assign(item, {
         type: v.type,
         name: v.name,
@@ -167,7 +219,7 @@ function recurringForm(r, kind = 'expense') {
       });
       if (v.freq === 'payday') state.settings.paydays = [v.payA, v.payB];
       if (!r) state.recurring.push(item);
-    }, r ? 'Changes saved' : `${v.name} added${isIncome(v) && ui.tab === 'bills' ? ' to Spending' : ''}`);
+    }, r ? 'Changes saved' : `${v.name} added${isIncome(v) && ui.tab === 'bills' ? ' to Accounts' : ''}`);
   }
 }
 
@@ -176,7 +228,7 @@ function confirmForm(r) {
   const fee = isCardFee(r);
   openForm({
     title: r.name,
-    values: { amount: r.amount, date: r.next < today ? r.next : today, accountId: r.accountId },
+    values: { amount: L.amountOn(r), date: r.next < today ? r.next : today, accountId: r.accountId },
     focus: 'amount',
     fields: [
       { key: 'amount', label: `Amount ${doneWord(r).toLowerCase()}`, type: 'money', required: true, big: true },
@@ -190,7 +242,7 @@ function confirmForm(r) {
     }, fee ? `Added to what you owe on ${accOf(v.accountId).name}` : `${r.name} saved`),
   });
 }
-const moveToNext = r => { r.next = L.nextOccurrence(r, r.next, state.settings.paydays); };
+const moveToNext = r => L.moveOn(r, state.settings.paydays);
 
 export const recurringActions = {
   bill: d => showBill(byId('recurring', d.id)),
@@ -205,6 +257,11 @@ export const recurringActions = {
         showBill(r);
       },
     });
+  },
+  addLeave: d => leaveForm(byId('recurring', d.id)),
+  editLeave: d => {
+    const [id, leave] = d.id.split('|'), r = byId('recurring', id);
+    leaveForm(r, r.leaves.find(l => l.id === leave));
   },
   stopRecurring: d => stopRecurring(byId('recurring', d.id)),
   addBill: d => recurringForm(null, d.id),

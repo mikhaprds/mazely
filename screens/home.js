@@ -7,7 +7,31 @@ import { balanceMoney } from '../ui/format.js';
 import { accounts, isAsset, newest, sum } from '../ui/lookups.js';
 import { svg } from '../ui/icons.js';
 import { byDay, card, dueNow, dueRow, dueText, empty, joinLater, section } from '../ui/parts.js';
-import { accountRow } from './accounts.js';
+import { accountRow, balanceChart } from './accounts.js';
+import { activeBudgets, budgetCard } from './budgets.js';
+import { goalCard, openGoals } from './goals.js';
+import { hello } from './hello.js';
+import { tiles } from './upcoming.js';
+
+// What Home shows under the accounts. Each can be turned off and moved in Arrange Home. The setting
+// is what hides it, except for ones that start hidden. ("To pay" is saved as `cashOnly`, its name
+// in older versions.)
+export const HOME_PARTS = [
+  { id: 'tiles', icon: '🗓️', title: 'Tiles', hide: 'hideTiles' },
+  { id: 'now', icon: '⏰', title: 'Due now', hide: 'hideDueNow' },
+  { id: 'soon', icon: '🧾', title: 'To pay', hide: 'cashOnly' },
+  { id: 'budgets', icon: '💰', title: 'Budgets', hide: 'hideBudgets' },
+  { id: 'goals', icon: '🎯', title: 'Goals', hide: 'hideGoals' },
+  { id: 'chart', icon: '📈', title: 'Balance over time', show: 'showChart' },
+  { id: 'latest', icon: '🔖', title: 'Transactions', hide: 'hideLatest' },
+];
+export const isShown = part => (part.show ? !!state.settings[part.show] : !state.settings[part.hide]);
+// In the order you chose. A new one goes where it is in the list above.
+export function homeParts() {
+  const order = (state.settings.home || []).filter(id => HOME_PARTS.some(p => p.id === id));
+  HOME_PARTS.forEach((p, i) => { if (!order.includes(p.id)) order.splice(i, 0, p.id); });
+  return order.map(id => HOME_PARTS.find(p => p.id === id));
+}
 
 const seeAll = (action, id) => `<button class="link" data-a="${action}"${id ? ` data-id="${id}"` : ''}>See all</button>`;
 
@@ -20,7 +44,8 @@ export function homeScreen() {
     ? accountGroups(list)
     : empty('👋', 'Start with your accounts', 'Add where your money is: cash, MariBank, GCash, and your credit cards.', '<div class="stack"><button class="btn" data-a="editAccount">Add an account</button><button class="link" data-a="trySample">Try sample data</button></div>');
   const sample = state.sample ? '<div class="card row sample"><span class="grow t">Sample data</span><button class="btn sm soft" data-a="startOver">Start over</button></div>' : '';
-  return header + sample + accountsBlock + dues() + latest(list.length) + backupReminder();
+  const draw = { tiles, now: dueNowList, soon: toPayList, budgets, goals, chart: balanceChart, latest: () => latest(list.length) };
+  return header + (list.length ? hello() : '') + sample + accountsBlock + homeParts().filter(isShown).map(part => draw[part.id]()).join('') + backupReminder();
 }
 
 // What you have leads the page: the total, then each account in a short list. With
@@ -39,13 +64,19 @@ function accountGroups(list) {
 }
 
 // Things to pay today or already late come first. The ones for the next few days are
-// under them. Each list can be switched off in Settings ("To pay" is saved as `cashOnly`, its
-// name in older versions).
-function dues() {
-  const { now, soon } = L.homeDues(state, today);
-  const rows = joinLater(soon).map(due => dueRow(due, dueText(due))).join('');
-  const { hideDueNow, cashOnly } = state.settings;
-  return (hideDueNow ? '' : dueNow(now)) + (rows && !cashOnly ? section('To pay', card(rows)) : '');
+// in a list of their own.
+const dueNowList = () => dueNow(L.homeDues(state, today).now);
+function toPayList() {
+  const rows = joinLater(L.homeDues(state, today).soon).map(due => dueRow(due, dueText(due))).join('');
+  return rows && section('To pay', card(rows));
+}
+function budgets() {
+  const list = activeBudgets();
+  return list.length ? section('Budgets', budgetCard(list), seeAll('seeList', 'budgets')) : '';
+}
+function goals() {
+  const list = openGoals();
+  return list.length ? section('Goals', goalCard(list), seeAll('seeList', 'goals')) : '';
 }
 
 function latest(hasAccounts) {
@@ -59,7 +90,7 @@ function backupReminder() {
   const { lastBackup } = state.settings;
   const needed = !state.sample && state.tx.length > 10 && (!lastBackup || L.diffDays(lastBackup, today) > 30);
   if (!needed) return '';
-  return `<section><div class="card pad"><p><b>Back up your data</b></p><p class="muted" style="margin:2px 0 12px">Everything is only on this phone. Save a copy to iCloud or Files.</p><button class="btn sm soft" data-a="backup">Save a backup</button></div></section>`;
+  return `<section><div class="card pad"><p><b>Back up your data</b></p><p class="muted" style="margin:4px 0 16px">Everything is only on this phone. Save a copy to iCloud or Files.</p><button class="btn sm soft" data-a="backup">Save a backup</button></div></section>`;
 }
 
 // Fills the app with made-up data. The categories and settings you had come back when
@@ -81,6 +112,11 @@ export const homeActions = {
   seeAccounts: () => {
     ui.seenFrom = 'home';
     go('accounts');
+  },
+  // Budgets or Goals, from here or from Settings.
+  seeList: d => {
+    ui.pageFrom = ui.tab;
+    go(d.id);
   },
   openLater: d => open('later', d.id),
 };

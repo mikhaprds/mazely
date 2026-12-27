@@ -4,7 +4,7 @@ import { esc } from './dom.js';
 import { state, today } from './state.js';
 import { day, dueFull, money, overdue, plural, weekday, when } from './format.js';
 import { accName, accOf, byId, catOf, isCardFee, nameOf, parentOf, providerOf, splitPlan, sum } from './lookups.js';
-import { accChip, catChip, dueChip, emoji, iconBtn, iconOf, iconSrc, svg } from './icons.js';
+import { accChip, catChip, colorOf, dueChip, emoji, iconBtn, iconOf, iconSrc, svg, tint } from './icons.js';
 
 // ---------- Basics ----------
 // `note` is plain text, or { html } for badges.
@@ -48,12 +48,11 @@ export const accLabel = a => accChip(a) + esc(accName(a));
 export const payWithLine = (action, id, account, label = 'Pay with') => ({ action, id, label: label + svg('edit'), value: account ? accLabel(account) : 'Choose' });
 
 // ---------- Badges ----------
-export const withIcon = c => (iconSrc(iconOf(c)) ? `${catChip(c)}<span>${esc(c.name)}</span>` : `<span>${esc(`${iconOf(c)} ${c.name}`)}</span>`);
-const accTag = a => `<span class="tag">${accChip(a)}<span>${esc(accName(a))}</span></span>`;
+export const withIcon = c => (iconSrc(iconOf(c)) ? `${catChip(c)}<span>${esc(c.name)}</span>` : `<span class="mini">${esc(iconOf(c))}</span><span>${esc(c.name)}</span>`);
+export const accTag = a => `<span class="tag tinted" ${tint(colorOf(a))}>${accChip(a)}<span>${esc(accName(a))}</span></span>`;
 
-// A row with a button right before its amount. The second amount is unseen, and keeps the
-// button in place.
-const withButton = (line, button, amount) => `<div class="and-icon">${line}<span class="beside">${button}<span class="amt num" aria-hidden="true">${amount}</span></span></div>`;
+// A row with a button between its icon and its name.
+const withButton = (line, button) => `<div class="and-icon">${line}${button}</div>`;
 
 // ---------- Transactions ----------
 // Rows stay short: the icon is the main category, a badge has the subcategory, and
@@ -64,14 +63,15 @@ const withButton = (line, button, amount) => `<div class="and-icon">${line}<span
 export function txRow(t, { date = false, here, settling = false } = {}) {
   const account = accOf(t.accountId);
   const accountTag = account.id && account.id === here ? '' : accTag(account);
-  const note = (tags = accountTag) => ({ html: (date ? `<span>${esc(day(t.date))}</span>` : '') + tags });
+  const uncounted = t.skip ? '<span class="tag"><span>Not counted</span></span>' : '';
+  const note = (tags = accountTag) => ({ html: (date ? `<span>${esc(day(t.date))}</span>` : '') + tags + uncounted });
   const base = { action: 'tx', id: t.id };
 
   if (t.type === 'expense' || t.type === 'income') {
     const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t), income = t.type === 'income';
     // The subcategory needs no badge when it's already the title.
     const same = !name || name.trim().toLowerCase() === category.name.toLowerCase();
-    const sub = main && !same ? `<span class="tag">${withIcon(category)}</span>` : '';
+    const sub = main && !same ? `<span class="tag tinted" ${tint(colorOf(category))}>${withIcon(category)}</span>` : '';
     return row({
       ...base,
       chip: catChip(sub ? main : category),
@@ -101,19 +101,18 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     const title = t.role === 'start'
       ? (gotMoney ? `Borrowed from ${person}` : `Lent to ${person}`)
       : (gotMoney ? `${person} paid you back` : `Paid back ${person}`);
-    const amount = money(t.sign * t.amount, true);
     const line = row({
       ...base,
       chip: emoji('🤝'),
       title,
       note: note(t.accountId ? accountTag : '<span>No account</span>'),
-      amount,
+      amount: money(t.sign * t.amount, true),
       tone: gotMoney ? 'good' : 'bad',
     });
     const open = t.role === 'start' && !settling && debt && L.debtLeft(state, debt) > 0;
     if (!open) return line;
-    const button = iconBtn('done', 'payDebt', debt.id, gotMoney ? `Pay back ${person}` : `Collect payment from ${person}`);
-    return withButton(line, button, amount);
+    const button = iconBtn(gotMoney ? 'pay' : 'collect', 'payDebt', debt.id, gotMoney ? `Pay back ${person}` : `Collect payment from ${person}`);
+    return withButton(line, button);
   }
   if (t.type === 'adjust') {
     const tone = t.amount > 0 ? 'good' : t.amount < 0 ? 'bad' : '';
@@ -146,7 +145,7 @@ export function mergeInterest(list) {
 export function byDay(list, showTotals) {
   const heading = date => (date === today ? 'Today' : date === L.addDays(today, -1) ? 'Yesterday' : weekday(date));
   return [...new Set(list.map(t => t.date))].map(date => {
-    const items = list.filter(t => t.date === date), buys = items.filter(t => t.type === 'expense');
+    const items = list.filter(t => t.date === date), buys = items.filter(t => t.type === 'expense' && !t.skip);
     const total = showTotals && buys.length > 1 ? `<span class="num">${money(sum(buys, t => t.amount))} spent</span>` : '';
     return `<div class="dayhead"><span>${heading(date)}</span>${total}</div>${card(items.map(t => txRow(t)).join(''))}`;
   }).join('');
@@ -156,14 +155,14 @@ export function byDay(list, showTotals) {
 export const dueName = due => (due.kind === 'debt' ? `Pay back ${due.name}` : due.name);
 const OPEN_ACTION = { recurring: 'bill', plan: 'plan', later: 'openLater', debt: 'debt', card: 'account' };
 const PAY_ACTION = { recurring: 'confirm', plan: 'payPlan', later: 'payLater', debt: 'payDebt', card: 'payCard' };
-// Rows with a check to mark each one as done, which opens a short form first. Tapping the
+// Rows with a button to pay each one, or to collect it, which opens a short form first. Tapping the
 // row itself opens what's due.
-function doneRow(due) {
+export function doneRow(due, note = due.income ? `Expected ${when(due.date)}` : dueText(due)) {
   let label = 'Mark as paid';
   if (due.income) label = 'Mark as received';
   else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) label = 'Mark as charged';
-  const button = iconBtn('done', PAY_ACTION[due.kind], due.id, `${label}: ${dueName(due)}`);
-  return withButton(dueRow(due, due.income ? `Expected ${when(due.date)}` : dueText(due)), button, money(due.amount));
+  const button = iconBtn(due.income ? 'collect' : 'pay', PAY_ACTION[due.kind], due.id, `${label}: ${dueName(due)}`);
+  return withButton(dueRow(due, note), button);
 }
 // A card's date can be a guess, until the real one is typed in.
 export const dueText = due => `Due ${due.about ? `around ${day(due.date)}` : when(due.date)}`;

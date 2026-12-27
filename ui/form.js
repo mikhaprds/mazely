@@ -5,6 +5,7 @@
 //   title, values, fields,
 //   page       true for a full page instead of a drawer
 //   focus      the field to start typing in
+//   saveLabel  the button's words, if not 'Save'
 //   onInput    (key, value, set) => …   runs when something is typed or chosen
 //   refresh    (typed) => …             runs after every change
 //   check      (values) => ({ key: 'What is wrong' })
@@ -26,6 +27,8 @@
 //   drawer       category: chosen in a drawer of its own, opened by an 'entry' group's circle
 //   words        date, time: plain words that open the phone's own picker
 //   min, max     whole, decimal: the allowed range. date: the latest day
+// A 'color' field is a circle for each color, and one for any other.
+// A 'many' field is like pills, but any number of them can be chosen.
 // Two fields in a list of their own sit side by side. For other groups, use
 // { group: 'entry' or 'when', fields }: a card with an icon, or date and time.
 import * as L from '../logic.js';
@@ -34,7 +37,7 @@ import { groupDigits, money, timeText, toInput, weekday } from './format.js';
 import { today } from './state.js';
 import { glide, smooth } from './motion.js';
 import { accName } from './lookups.js';
-import { accChip, svg } from './icons.js';
+import { accChip, svg, tint } from './icons.js';
 import { askFirst, close, show } from './sheet.js';
 import { addPendingCategories, categoryField, categoryDrawer, refreshSubcategories } from './category-field.js';
 import { iconField, refreshIcon } from './icon-field.js';
@@ -78,9 +81,22 @@ function choices(f, value) {
   const more = f.more ? `<p class="more">${f.more.label}</p>${line(f.more.options)}` : '';
   return `<fieldset class="field pick" data-f="${f.key}"><legend class="${labelClass(f)}">${f.label}</legend>${line(f.options)}${more}${footer(f)}</fieldset>`;
 }
+// Side by side they go around the rainbow. The last one opens the phone's own color picker.
+const RAINBOW = ['red', 'orange', 'peach', 'yellow', 'lime', 'green', 'aqua', 'teal', 'sky', 'blue', 'navy', 'violet', 'lilac', 'pink', 'plum', 'brown', 'gray'];
+function colors(f, value) {
+  const own = value?.startsWith('#') ? value : '';
+  const radio = (color, label) => `<input type="radio" name="${f.key}" value="${esc(color)}" aria-label="${label}" ${color === value ? 'checked' : ''}>`;
+  const choice = color => `<label ${tint(color)}>${radio(color, color[0].toUpperCase() + color.slice(1))}</label>`;
+  const custom = `<label class="custom" ${tint(own)}>${radio(own || '#7a5cff', 'Your own color')}<input type="color" value="${own || '#7a5cff'}" aria-label="Pick your own color"></label>`;
+  return `<fieldset class="field pick" data-f="${f.key}"><legend>${f.label}</legend><div class="card colors">${RAINBOW.map(choice).join('')}${custom}</div>${footer(f)}</fieldset>`;
+}
 function checklist(f) {
   const line = o => `<label class="row check">${o.chip}<span class="grow"><span class="t">${esc(o.title)}</span><span class="s">${esc(o.note)}</span></span><span class="amt num">${money(o.amount)}</span><input type="checkbox" name="${f.key}:${esc(o.id)}" checked></label>`;
   return `<fieldset class="field" data-f="${f.key}"><legend>${f.label}</legend><div class="card">${f.options.map(line).join('')}</div>${footer(f)}</fieldset>`;
+}
+function many(f, value) {
+  const choice = ([id, label, icon]) => `<label><input type="checkbox" name="${f.key}:${esc(id)}" value="yes" ${value.includes(id) ? 'checked' : ''}>${icon || ''}${esc(label)}</label>`;
+  return `<fieldset class="field pick" data-f="${f.key}"><legend class="${labelClass(f)}">${f.label}</legend><div class="pills wrap">${f.options.map(choice).join('')}</div>${footer(f)}</fieldset>`;
 }
 function dropdown(f, value) {
   const option = ([id, label]) => `<option value="${esc(id)}" ${isChosen(value, id) ? 'selected' : ''}>${esc(label)}</option>`;
@@ -105,7 +121,9 @@ function drawField(f, value) {
   switch (f.type) {
     case 'seg':
     case 'pills': return choices(f, value ?? '');
+    case 'color': return colors(f, value);
     case 'checks': return checklist(f);
+    case 'many': return many(f, value || []);
     case 'category': return categoryField(f, value ?? '');
     case 'icon': return iconField(f, value ?? '');
     case 'switch': return `<div class="field" data-f="${f.key}"><label class="card row"><span class="grow"><span class="t">${f.label}</span></span><input type="checkbox" role="switch" id="f-${f.key}" name="${f.key}" value="yes" ${value === 'yes' ? 'checked' : ''}><span class="switch"></span></label></div>`;
@@ -133,7 +151,7 @@ export function openForm(description) {
   form = description;
   form.flatFields = form.fields.flatMap(flat);
   const body = form.fields.map(draw).join(''), inDrawer = form.flatFields.filter(f => f.drawer);
-  show(form.title, body + (inDrawer.length ? categoryDrawer(inDrawer) : ''), { save: 'Save', remove: form.danger?.label, page: form.page });
+  show(form.title, body + (inDrawer.length ? categoryDrawer(inDrawer) : ''), { save: form.saveLabel || 'Save', remove: form.danger?.label, page: form.page });
   refreshForm();
   if (form.focus) $('#f-' + form.focus)?.focus();
 }
@@ -179,6 +197,10 @@ const READERS = {
   checks(f, text, typed) {
     const value = f.options.map(o => o.id).filter(id => typed[`${f.key}:${id}`]);
     return { value, error: value.length ? '' : 'Choose at least one.' };
+  },
+  many(f, text, typed) {
+    const value = f.options.map(([id]) => id).filter(id => typed[`${f.key}:${id}`]);
+    return { value, error: value.length || f.optional ? '' : 'Choose at least one.' };
   },
   money(f, text) {
     const value = text === '' ? null : L.parseMoney(text);
@@ -264,12 +286,26 @@ sheet.addEventListener('submit', e => {
   e.preventDefault();
   glide(submitForm, 260);
 });
+// Puts a color in the last circle.
+function ownColor(label, color) {
+  const [radio, input] = label.querySelectorAll('input');
+  radio.value = input.value = color;
+  label.style.setProperty('--tint', color);
+  return radio;
+}
+// A color of your own is chosen as soon as you pick it.
+sheet.addEventListener('input', e => {
+  if (e.target.type !== 'color') return;
+  const radio = ownColor(e.target.parentElement, e.target.value);
+  radio.checked = true;
+  radio.dispatchEvent(new Event('input', { bubbles: true }));
+});
 sheet.addEventListener('input', e => {
   const { name, type } = e.target;
   if (!form || !name) return;
   if (form.flatFields.some(f => f.key === name && f.type === 'money')) addCommas(e.target);
   const { value } = e.target;
-  clearError(name);
+  clearError(name.split(':')[0]);
   // Only one of a group can be ticked, and tapping it again clears it.
   if (type === 'checkbox') {
     for (const other of sheet.querySelectorAll(`[name="${name}"]`)) if (other !== e.target) other.checked = false;
@@ -278,7 +314,10 @@ sheet.addEventListener('input', e => {
     form.onInput?.(name, value, (key, next) => {
       const input = sheet.querySelector('form').elements[key];
       if (input?.type === 'checkbox') input.checked = input.value === next;
-      else if (input) input.value = next;
+      else if (input) {
+        if (next.startsWith?.('#')) ownColor(sheet.querySelector(`[data-f="${key}"] .custom`), next);
+        input.value = next;
+      }
       clearError(key);
     });
     refreshForm();

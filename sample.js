@@ -74,7 +74,7 @@ export function sampleState(T) {
   };
   [4, 26, 47, 68, 89].forEach(n => move(n, 1500, 'mari', 'cash', 'ATM withdrawal', n === 4 ? 18 : 0));
   [10, 33, 55, 78].forEach(n => move(n, 6000, 'mari', 'gcash', '', n === 10 ? 15 : 0));
-  [13, 43, 73].forEach(n => move(n, 5000, 'mari', 'fund', 'Savings'));
+  [13, 43, 73].forEach(n => { move(n, 5000, 'mari', 'fund', 'Savings'); state.tx.at(-1).goalId = 'goal-fund'; });
   [13, 74].forEach(n => move(n, 9000, 'mari', 'bpi'));
 
   // ---------- Recurring: automatic, ask first, late, weekly, payday, and yearly ----------
@@ -140,6 +140,25 @@ export function sampleState(T) {
   utang('owed', 'Ana', 3000, 30, later(7), 'Emergency', 'gcash', [[14, 1000]]);
   utang('owed', 'Paolo', 1250, 20, '', 'Beach trip share', '');
   utang('owed', 'Bea', 1800, 60, ago(35), 'Groceries', 'cash', [[45, 800], [36, 1000]]);
+
+  // ---------- Upcoming once, budgets, goals, and pins ----------
+  recurring('Dentist', 1800, 'once', later(8), 'mari', 'health', { more: { note: 'Cleaning' } });
+  const month = L.monthPeriod(T).start;
+  state.budgets = [
+    { id: 'budget-month', name: 'Monthly spending', icon: '💰', amount: P(35000), mode: 'all', period: 'monthly', start: month, end: '', cats: ['bills', 'home', 'fees'], except: true, accounts: [], limits: { food: P(4000), groceries: P(9000), transport: P(2500) } },
+    { id: 'budget-food', name: 'Eating out', icon: '🍜', amount: P(1500), mode: 'all', period: 'weekly', start: L.addDays(T, -4), end: '', cats: ['food'], except: false, accounts: [], limits: {} },
+    { id: 'budget-gifts', name: 'Holiday gifts', icon: '🎁', amount: P(5000), mode: 'added', period: 'once', start: ago(25), end: later(10), cats: [], except: false, accounts: [], limits: {} },
+  ];
+  E(4, '15:10', 1450, 'family', 'gcash', 'Gift for Mama').budgetId = 'budget-gifts';
+  E(7, '17:30', 899, 'family', 'bpicard', 'Gift for Paolo').budgetId = 'budget-gifts';
+  state.goals = [
+    { id: 'goal-fund', name: 'Emergency fund', icon: '🐷', target: P(120000), kind: 'save', already: P(60000), due: L.addMonths(T, 9) },
+    { id: 'goal-trip', name: 'Japan trip', icon: '✈️', target: P(45000), kind: 'save', already: P(8000), due: '' },
+  ];
+  state.pins = [
+    { id: 'pin-coffee', pinned: true, type: 'expense', amount: P(175), name: 'Starbucks', note: '', accountId: 'gcash', categoryId: 'coffee' },
+    { id: 'pin-jeep', pinned: true, type: 'expense', amount: P(26), name: '', note: '', accountId: 'cash', categoryId: 'jeep' },
+  ];
 
   // ---------- Card payments and a corrected balance, worked out from the numbers so far ----------
   const byId = key => state.accounts.find(a => a.id === key);

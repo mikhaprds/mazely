@@ -1,4 +1,5 @@
 // Every icon: the line icons, bank and app logos, emoji, and how one is picked.
+import { isColor } from '../logic.js';
 import { esc } from './dom.js';
 import { ACCOUNT_TYPES, byId, catOf, parentOf, providerOf } from './lookups.js';
 import { FILLED, LINE } from './phosphor.js';
@@ -9,8 +10,16 @@ export const svg = name => draw(LINE[name]);
 export const solidSvg = name => draw(FILLED[name]); // the tab you're on
 export const iconBtn = (icon, action, id, label) => `<button type="button" class="icon-btn" data-a="${action}" data-id="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">${svg(icon)}</button>`;
 
+// ---------- Colors ----------
+export const colorValue = color => (color.startsWith('#') ? color : `var(--c-${color})`);
+export const tint = color => (color ? `style="--tint:${colorValue(color)}"` : '');
+// A category's or an account's. Subcategories have their category's, unless they have their own.
+export function colorOf(item) {
+  return [item.color, parentOf(item)?.color].find(isColor) || 'gray';
+}
+
 // ---------- The rounded icon at the start of a row ----------
-export const emoji = e => `<span class="chip" aria-hidden="true">${e}</span>`;
+export const emoji = (e, color) => `<span class="chip${color ? ' tinted' : ''}" ${tint(color)} aria-hidden="true">${e}</span>`;
 export const isPicture = icon => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(icon || '');
 
 // ---------- Categories ----------
@@ -133,11 +142,11 @@ export function iconSrc(icon) {
   const app = icon.startsWith('app:') && icon.slice(4);
   return app && Object.hasOwn(APPS, app) ? `icons/apps/${app}.png` : '';
 }
-export function iconChip(icon) {
+export function iconChip(icon, color) {
   const src = iconSrc(icon);
-  return src ? `<span class="chip logo" aria-hidden="true"><img src="${src}" alt=""></span>` : emoji(esc(icon));
+  return src ? `<span class="chip logo" aria-hidden="true"><img src="${src}" alt=""></span>` : emoji(esc(icon), color);
 }
-export const catChip = category => iconChip(iconOf(category));
+export const catChip = category => iconChip(iconOf(category), colorOf(category));
 
 // ---------- Pay later ----------
 const LATER_ICONS = [[/shopee|spay/i, 'icons/apps/shopee.png'], [/laz/i, 'icons/apps/lazada.png'], [/tik ?tok/i, 'icons/apps/tiktok.png'], [/ggives|gcash/i, 'icons/banks/gcash.png']];
@@ -148,9 +157,9 @@ export function laterChip(provider) {
 }
 // An icon with a ring around it that's filled by `share`, from 0 to 1. `start` is how
 // far around the filled part begins.
-export function ring(chip, share, { start = 0, label = 'paid' } = {}) {
+export function ring(chip, share, { start = 0, label = 'paid', color } = {}) {
   const filled = share > 0 ? `<circle class="on" cx="20" cy="20" r="18.5" pathLength="100" stroke-dasharray="${Math.min(100, share * 100)} 100" stroke-dashoffset="${-start * 100}"/>` : '';
-  return `<span class="ring">${chip}<svg viewBox="0 0 40 40" role="img" aria-label="${Math.round(share * 100)}% ${label}"><circle cx="20" cy="20" r="18.5"/>${filled}</svg></span>`;
+  return `<span class="ring" ${tint(color)}>${chip}<svg viewBox="0 0 40 40" role="img" aria-label="${Math.round(share * 100)}% ${label}"><circle cx="20" cy="20" r="18.5"/>${filled}</svg></span>`;
 }
 
 // ---------- Accounts ----------
@@ -187,7 +196,7 @@ export function accChip(account) {
   // A bank's logo looks the same on its savings account and its card, so cards get a badge.
   const badge = account.type === 'card' ? `<i class="badge">${svg('card')}</i>` : '';
   if (src) return `<span class="chip logo" aria-hidden="true"><img src="${src}" alt="">${badge}</span>`;
-  return emoji(account.logo?.startsWith('emoji:') ? esc(account.logo.slice(6)) : ACCOUNT_TYPES[account.type].icon);
+  return emoji(account.logo?.startsWith('emoji:') ? esc(account.logo.slice(6)) : ACCOUNT_TYPES[account.type].icon, colorOf(account));
 }
 
 // ---------- Things that are due ----------

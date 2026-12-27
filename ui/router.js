@@ -11,16 +11,22 @@ import { billsScreen } from '../screens/bills.js';
 import { accountScreen, accountsScreen } from '../screens/accounts.js';
 import { laterScreen } from '../screens/pay-later.js';
 import { settingsScreen } from '../screens/settings.js';
+import { arrangeScreen } from '../screens/arrange.js';
 import { categoriesScreen } from '../screens/categories.js';
+import { budgetScreen, budgetsScreen } from '../screens/budgets.js';
+import { goalScreen, goalsScreen } from '../screens/goals.js';
+import { applyTheme } from './theme.js';
 
-// Settings is inside Home, and Categories is inside Settings or Spending.
-const DEPTH = { account: 1, later: 1, settings: 1, categories: 2 };
+// Settings, Budgets, and Goals are inside Home, Arrange Home is inside Settings, and Categories is inside Settings or Summary.
+const DEPTH = { account: 1, later: 1, settings: 1, arrange: 2, categories: 2, budgets: 2, goals: 2, budget: 3, goal: 3 };
 // Pages without the bottom bar. The back arrow leaves them.
-const NO_NAV = ['settings', 'categories'];
-// One account's page, or one pay later account's. They're inside whichever tab they
+const NO_NAV = ['settings', 'arrange', 'categories'];
+// The page of one account, pay later account, budget, or goal. They're inside whichever tab they
 // were opened from (`ui.from`), and show the one in `ui.id` for as long as it exists.
 const OPENED = {
   account: id => byId('accounts', id),
+  budget: id => byId('budgets', id),
+  goal: id => byId('goals', id),
   later: provider => state.plans.some(plan => providerOf(plan) === provider && L.planInfo(state, plan).left),
 };
 
@@ -32,17 +38,23 @@ export function render() {
     accounts: accountsScreen,
     account: accountScreen,
     later: laterScreen,
+    budgets: budgetsScreen,
+    budget: budgetScreen,
+    goals: goalsScreen,
+    goal: goalScreen,
     settings: settingsScreen,
+    arrange: arrangeScreen,
     categories: categoriesScreen,
   };
   if (OPENED[ui.tab] && !OPENED[ui.tab](ui.id)) ui.tab = ui.from;
+  applyTheme(state.settings.theme);
   view.innerHTML = screens[ui.tab]();
-  const current = OPENED[ui.tab] ? ui.from : DEPTH[ui.tab] ? 'home' : ui.tab;
+  const page = OPENED[ui.tab] ? ui.from : ui.tab, current = DEPTH[page] ? 'home' : page;
   const tab = (id, label) => (current === id
     ? `<button data-a="tab" data-id="${id}" aria-current="page">${solidSvg(id)}${label}</button>`
     : `<button data-a="tab" data-id="${id}">${svg(id)}${label}</button>`);
   $('#nav').hidden = NO_NAV.includes(ui.tab);
-  $('#nav').innerHTML = `<div>${tab('home', 'Home')}${tab('spending', 'Spending')}<button class="add" data-a="add" aria-label="Add expense, income, or transfer">${svg('plus')}</button>${tab('bills', 'Bills')}${tab('accounts', 'Accounts')}</div>`;
+  $('#nav').innerHTML = `<div>${tab('home', 'Home')}${tab('spending', 'Summary')}<button class="add" data-a="add" aria-label="Add expense, income, or transfer">${svg('plus')}</button>${tab('bills', 'Bills')}${tab('accounts', 'Accounts')}</div>`;
 }
 
 // Going deeper slides in from the right, and going back slides in from the left.

@@ -35,7 +35,7 @@ function cardRows() {
     .sort((x, y) => (x.info.status === 'clear') - (y.info.status === 'clear') || (x.info.due < y.info.due ? -1 : 1))
     .map(({ a, info }) => {
       const late = info.status === 'overdue';
-      const note = info.status === 'clear' ? 'Nothing due' : late ? overdue(info.due) : (info.last.about ? 'Around ' : '') + day(info.due);
+      const note = info.status === 'clear' ? 'Nothing due' : late ? overdue(info.due) : `Due ${info.last.about ? 'around ' : ''}${day(info.due)}`;
       return row({ action: 'account', id: a.id, chip: accChip(a), title: a.name, note, amount: money(info.remaining), late });
     }).join('');
 }
@@ -45,14 +45,15 @@ function nextBill(items) {
   return { end, next, late: isLate(next), amount: sum(items, x => L.planDue(state, x.plan, end) * x.plan.amount) };
 }
 function providerRow(provider, items) {
-  const bill = nextBill(items), total = sum(items, x => x.plan.amount * x.plan.count);
+  const bill = nextBill(items), total = sum(items, x => x.plan.amount * x.plan.count), left = sum(items, x => x.info.remaining);
   return row({
     action: 'openLater',
     id: provider,
-    chip: ring(laterChip(provider), 1 - sum(items, x => x.info.remaining) / total),
+    chip: ring(laterChip(provider), 1 - left / total),
     title: provider,
-    note: bill.late ? overdue(bill.next) : day(bill.next),
+    note: bill.late ? overdue(bill.next) : `Due ${day(bill.next)}`,
     amount: money(bill.amount),
+    small: left > bill.amount ? `of ${money(left)} left` : 'last one',
     late: bill.late,
   });
 }

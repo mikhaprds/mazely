@@ -1,5 +1,6 @@
 // Starts the app. How the code is laid out:
-//   logic.js    the money rules: balances, interest, due dates (no screen code)
+//   logic.js    the money rules: balances, interest, due dates, budgets (no screen code)
+//   csv.js      reads and writes spreadsheets (no screen code)
 //   store.js    saves everything on this phone
 //   ui/         shared pieces: state, forms, the drawer, icons, formatting
 //   screens/    one file for each part of the app
@@ -26,6 +27,11 @@ import { payLaterActions } from './screens/pay-later.js';
 import { utangActions } from './screens/utang.js';
 import { categoriesActions } from './screens/categories.js';
 import { settingsActions } from './screens/settings.js';
+import { arrangeActions } from './screens/arrange.js';
+import { budgetActions } from './screens/budgets.js';
+import { goalActions } from './screens/goals.js';
+import { upcomingActions } from './screens/upcoming.js';
+import { spreadsheetActions } from './screens/spreadsheet.js';
 
 // ---------- Buttons ----------
 // A button says what it does with data-a="name", and which item with data-id.
@@ -35,8 +41,8 @@ const actions = {
     // Another tab opens where you left it. Tapping the one you're on goes to the top,
     // then starts it over.
     if (d.id !== ui.tab) {
-      // "See all" on Home opened that list, so Spending itself starts at its summary.
-      if (d.id === 'spending' && ui.listFrom !== 'spending' && ui.view === 'all') {
+      // "See all" on Home opened that list, so Summary itself starts at its overview.
+      if (d.id === 'spending' && ui.view === 'all') {
         resetFilters();
         Object.assign(ui, { view: 'summary', listFrom: '' });
       }
@@ -44,7 +50,7 @@ const actions = {
     }
     if (scrollY > 4) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
     resetFilters();
-    if (d.id === 'spending') Object.assign(ui, { view: 'summary', anchor: today });
+    if (d.id === 'spending') Object.assign(ui, { view: 'summary', anchor: today, day: '', seenCat: '' });
     render();
   },
   back,
@@ -63,6 +69,11 @@ const actions = {
   ...utangActions,
   ...categoriesActions,
   ...settingsActions,
+  ...arrangeActions,
+  ...budgetActions,
+  ...goalActions,
+  ...upcomingActions,
+  ...spreadsheetActions,
 };
 document.addEventListener('click', e => {
   const button = e.target.closest('[data-a]');

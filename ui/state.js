@@ -7,7 +7,7 @@ import { render } from './router.js';
 
 export let state;
 export let today = L.todayStr();
-export const setState = next => { state = next; };
+export const setState = next => { state = L.upgrade(next); };
 export const setToday = date => { today = date; };
 
 export const ui = {
@@ -16,17 +16,24 @@ export const ui = {
   from: 'accounts',
   fromY: 0,
   scrolled: {}, // how far down each tab was
-  summaryY: 0, // how far down the Spending summary was
+  listFromY: 0, // how far down what opened the list of transactions was
+  seenCat: '', // the overview: the category whose transactions are shown
+  catsY: 0, // how far down it was before that
   listFrom: '', // what opened the list of transactions, to go back to
   seenFrom: '', // 'home' when its "See all" opened Accounts, to go back to
-  anchor: today, // a day in the month shown in Spending
-  view: 'summary', // Spending: summary or all transactions
-  openCats: [], // Spending: categories showing their subcategories
+  anchor: today, // a day in the month shown in Summary
+  view: 'summary', // Summary: 'summary' for the overview, or 'all' transactions
+  pageFrom: 'home', // what opened Budgets or Goals, to go back to
   bills: 'due', // which part of Bills is open
+  utangFirst: '', // Utang: 'owed' to list what you lent first
+  span: 'month', // the overview: 'month' or 'day'
+  day: '', // the day chosen there. Empty means today
+  budgetDay: '', // a day in the period shown on a budget's page. Empty means today
+  chartDays: 90, // how far back the balance chart goes
   cats: 'expense', // Categories: spending or income
   catsFrom: 'settings', // what opened Categories, to go back to
   openSubs: [], // Categories: the ones showing their subcategories
-  f: {}, // transaction filters: when, cat, acc, type
+  f: {}, // transaction filters: when, cat, acc, type, budget, goal
   filters: false, // whether the filter list is open
   search: '',
   limit: 80, // how many transactions to list at first

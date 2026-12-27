@@ -2,7 +2,7 @@
 // from a list, any emoji, or an uploaded picture. The choices have a page of their own.
 import { $, esc, iconPage } from './dom.js';
 import { isEmoji, lastSymbol, splitIcon, splitNames } from './format.js';
-import { ACCOUNT_EMOJI, accChip, APPS, BANKS, CATEGORY_EMOJI, emoji, iconBtn, iconChip, iconOf, isPicture, svg } from './icons.js';
+import { accChip, ACCOUNT_EMOJI, APPS, BANKS, catChip, CATEGORY_EMOJI, emoji, iconBtn, isPicture, svg } from './icons.js';
 import { move } from './motion.js';
 import { closeOver, openOver } from './over-form.js';
 import { form, typedValues } from './form.js';
@@ -50,10 +50,10 @@ export function refreshIcon() {
   if (isPicture(icon)) source = 'Your image';
   if (input().id === 'f-icon') {
     const [name, typedIcon] = splitIcon(splitNames(values.name || '')[0] || '');
-    $('#icon-now').innerHTML = iconChip(iconOf({ id: 'new', name, icon: icon || typedIcon, parentId: values.parentId }));
+    $('#icon-now').innerHTML = catChip({ id: 'new', name, icon: icon || typedIcon, parentId: values.parentId, color: values.color });
     if (icon.startsWith('app:')) source = APPS[icon.slice(4)]?.[0] || '';
   } else {
-    $('#icon-now').innerHTML = accChip({ name: values.name || '', type: values.type, logo: icon });
+    $('#icon-now').innerHTML = accChip({ name: values.name || '', type: values.type, logo: icon, color: values.color });
     if (BANKS[icon]) source = BANKS[icon][0];
   }
   if ($('#icon-note')) $('#icon-note').textContent = source;

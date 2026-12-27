@@ -2,7 +2,8 @@
 import * as L from '../logic.js';
 import { esc } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
-import { open } from '../ui/router.js';
+import { open, render } from '../ui/router.js';
+import { lineChart } from '../ui/charts.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
 import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn, svg } from '../ui/icons.js';
@@ -10,6 +11,7 @@ import { card, details, empty, figure, mergeInterest, muted, payWithLine, row, s
 import { close, show } from '../ui/sheet.js';
 import { chooseUsual, openForm, payWith } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
+import { incomeSection } from './recurring.js';
 
 const isCard = a => a.type === 'card';
 
@@ -38,12 +40,25 @@ export function accountsScreen() {
   const owe = sum(cards, a => Math.max(0, -L.balance(state, a)))
     + sum(state.plans, p => L.planInfo(state, p).remaining)
     + sum(state.debts.filter(d => d.dir === 'owe'), d => Math.max(0, L.debtLeft(state, d)));
-  const total = (label, amount) => `<div><span class="muted">${label}</span><br><b style="font-size:22px">${balanceMoney(amount)}</b></div>`;
+  const total = (label, amount) => `<div><span class="muted">${label}</span><br><b style="font-size:clamp(16px, 5.4vw, 20px);line-height:24px">${balanceMoney(amount)}</b></div>`;
   return `<div class="top"><h1>Accounts</h1><div>${iconBtn('plus', 'editAccount', '', 'Add an account')}</div></div>
     <div class="card pad facts num">${total('You have', have)}${total('You owe', owe)}</div>
     ${own.length ? section('Cash and banks', card(own.map(accountRow).join(''))) : ''}
-    ${cards.length ? section('Credit cards', card(cards.map(accountRow).join(''))) : ''}`;
+    ${incomeSection()}
+    ${cards.length ? section('Credit cards', card(cards.map(accountRow).join(''))) : ''}
+    ${balanceChart()}`;
 }
+// All accounts together over time: cash and banks, minus what's owed on cards.
+const RANGES = [[30, '1M'], [90, '3M'], [180, '6M'], [365, '1Y']];
+export function balanceChart() {
+  if (!state.tx.length) return '';
+  const days = L.balanceHistory(state, today, ui.chartDays), first = days[0], last = days.at(-1), change = last.total - first.total;
+  const points = days.map((d, i) => ({ at: i / (days.length - 1), value: d.total, label: day(d.date), amount: balanceMoney(d.total) }));
+  const ranges = RANGES.map(([id, label]) => `<button data-a="chartDays" data-id="${id}" aria-pressed="${ui.chartDays === id}">${label}</button>`).join('');
+  const moved = state.settings.hide ? '' : change ? `${money(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than on ${day(first.date)}` : 'No change';
+  return section('Balance over time', `<div class="card pad"><b class="big num">${balanceMoney(last.total)}</b><p class="muted">${isAnyCard() ? 'Cash and banks, minus your cards. ' : ''}${moved}</p>${lineChart({ points, ends: [day(first.date), 'Today'], about: `Balance from ${day(first.date)} to today. ${moved}` })}<div class="seg small">${ranges}</div></div>`);
+}
+const isAnyCard = () => accounts(isCard).length > 0;
 // A fee that's coming up on a card. Once it's charged, it's part of what's owed.
 // The button only shows when the date is near; before that, tapping opens the bill.
 function feeRow(fee) {
@@ -112,6 +127,7 @@ export function accountForm(a) {
   const own = accounts(isAsset), rate = a?.interest?.rates.at(-1) || MARIBANK_RATE;
   const values = {
     type: 'bank',
+    color: a?.color || L.accountColor(state.accounts, {}),
     earn: a?.interest?.on ? 'yes' : 'no',
     rate: rate.rate,
     tier: rate.limit,
@@ -159,10 +175,11 @@ export function accountForm(a) {
         group: 'entry',
         fields: [
           { key: 'logo', type: 'icon', small: true, optional: true },
-          { key: 'name', label: 'Name', type: 'text', placeholder: 'MariBank, GCash, BPI', hideLabel: true },
+          { key: 'name', label: 'Name', type: 'text', placeholder: 'Account name', hideLabel: true },
           a ? now : opening,
         ],
       },
+      { key: 'color', label: 'Color', type: 'color' },
       [dayOfMonth('statementDay', 'Statement day', forCard), dayOfMonth('dueDay', 'Due day', forCard)],
       ...(a ? [] : [openingDebt]),
       ...(own.length ? [payFromField] : []),
@@ -182,12 +199,13 @@ export function accountForm(a) {
       [{ key: 'tier', label: 'Up to this balance', type: 'money', required: true, showIf: earns }, percent('rateAbove', 'Rate above that, %')],
       ...(a ? [] : [{ key: 'n', type: 'html', showIf: earns, html: '<p class="hint">These are MariBank\'s rates. Change them if yours differ.</p>' }]),
     ],
-    // Typing a known name fills in the type and interest, until you set them yourself.
+    // Typing a known name fills in the type, color, and interest, until you set them yourself.
     onInput(key, value, set) {
-      if (key === 'type' || key === 'earn' || key === 'next') touched[key] = true;
+      if (['type', 'color', 'earn', 'next'].includes(key)) touched[key] = true;
       if (key === 'every' && !touched.next && value !== 'day') set('next', value === rate.every ? values.next : usualInterestDate(value));
       if (key !== 'name' || a) return;
       if (!touched.type) set('type', /^\s*cash\s*$/i.test(value) ? 'cash' : /g-?cash|\bmaya\b/i.test(value) ? 'ewallet' : 'bank');
+      if (!touched.color) set('color', L.accountColor(state.accounts, { name: value }));
       if (!touched.earn) set('earn', BANKS.maribank[1].test(value) ? 'yes' : 'no');
     },
     check(v) {
@@ -206,6 +224,7 @@ export function accountForm(a) {
       const account = a || { id: L.uid(), type: typeOf(v), openDate: today, opening: v.opening || 0 };
       account.name = v.name;
       account.logo = v.logo || '';
+      account.color = v.color;
       if (isCard(account)) {
         saveCardDetails(account, v, !a);
         saveCardFee(account, v, fee);
@@ -371,6 +390,10 @@ export const accountActions = {
     });
   },
   account: d => open('account', d.id),
+  chartDays: d => {
+    ui.chartDays = +d.id;
+    render();
+  },
   editAccount: d => accountForm(d.id && byId('accounts', d.id)),
   // The id is the statement's month followed by the card's id.
   statement: d => statementForm(byId('accounts', d.id.slice(7)), d.id.slice(0, 7)),

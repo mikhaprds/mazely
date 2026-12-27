@@ -1,7 +1,7 @@
 // Utang: money you borrowed and money you lent.
 import * as L from '../logic.js';
 import { $, esc } from '../ui/dom.js';
-import { commit, state, today } from '../ui/state.js';
+import { commit, state, today, ui } from '../ui/state.js';
 import { day, isLate, money, overdue } from '../ui/format.js';
 import { accounts, byId, isAsset, newest, newTx, sum, timeFor } from '../ui/lookups.js';
 import { emoji, ring } from '../ui/icons.js';
@@ -21,11 +21,13 @@ export function utangTab() {
     return `<section>${empty('🤝', 'No utang right now', 'Keep track of what you lent and borrowed.', '<button class="btn" data-a="addBill" data-id="utang">Add utang</button>')}</section>`;
   }
   open.sort((a, b) => ((a.debt.due || '9') < (b.debt.due || '9') ? -1 : 1));
-  return group('Borrowed', open.filter(x => iOwe(x.debt))) + group('Lent', open.filter(x => !iOwe(x.debt)));
+  const borrowed = group('Borrowed', open.filter(x => iOwe(x.debt))), lent = group('Lent', open.filter(x => !iOwe(x.debt)));
+  // Opened from Home's Lent tile, that one is on top.
+  return ui.utangFirst === 'owed' ? lent + borrowed : borrowed + lent;
 }
 function group(title, list) {
   if (!list.length) return '';
-  const total = list.length > 1 ? `<span class="muted num">${money(sum(list, x => x.left))} left</span>` : '';
+  const total = list.length > 1 ? `<span class="muted num">${money(sum(list, x => x.left))} to ${iOwe(list[0].debt) ? 'pay back' : 'collect'}</span>` : '';
   return section(title, card(list.map(debtRow).join('')), total);
 }
 function debtRow({ debt, left }) {

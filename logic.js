@@ -223,16 +223,34 @@ export function cardInfo(state, a, today) {
 }
 
 // ---------- Recurring ----------
+// Something that happens only once has no next date. It leaves the list once it's paid.
+const NEVER = '9999-12-31';
 export function nextOccurrence(r, date, paydays) {
+  if (r.freq === 'once') return NEVER;
   if (r.freq === 'weekly') return addDays(date, 7);
   if (r.freq === 'payday') return addDays(paydayPeriod(date, paydays).end, 1);
   return addMonths(date, r.freq === 'yearly' ? 12 : 1, r.day);
 }
-export const monthlyCost = r => r.amount * ({ weekly: 52 / 12, payday: 2, monthly: 1, yearly: 1 / 12 })[r.freq];
+export const monthlyCost = r => r.amount * ({ weekly: 52 / 12, payday: 2, monthly: 1, yearly: 1 / 12, once: 0 })[r.freq];
 
-export function recurringTx(r, date, amount = r.amount) {
-  // `dueDate` is only kept when it was paid on another day.
-  return { id: uid(), type: r.type, date, created: stamp(), amount, accountId: r.accountId, categoryId: r.categoryId, name: r.name, recurringId: r.id, time: '', ...(date !== r.next && { dueDate: r.next }) };
+// Unpaid leave: `leaves` are { id, date, days, amount }, and each comes off the pay on its date.
+// One whose date was passed by comes off the next pay.
+export const leavesOn = (r, date) => (r.leaves || []).filter(l => l.date === date || (date === r.next && l.date < date));
+export const daysOff = leaves => leaves.reduce((all, l) => all + l.days, 0);
+export const amountOn = (r, date = r.next) => Math.max(0, r.amount - leavesOn(r, date).reduce((all, l) => all + l.amount, 0));
+// A day's pay, from what's paid in a year of 261 workdays.
+export const dayRate = r => r.dayRate || Math.round(monthlyCost(r) * 12 / 261);
+const leaveNote = days => (days ? `${days} ${days === 1 ? 'day' : 'days'} unpaid leave` : '');
+export function moveOn(r, paydays) {
+  if (r.leaves) r.leaves = r.leaves.filter(l => l.date > r.next);
+  r.next = nextOccurrence(r, r.next, paydays);
+}
+
+export function recurringTx(r, date, amount = amountOn(r)) {
+  const note = [r.more?.note, leaveNote(daysOff(leavesOn(r, r.next)))].filter(Boolean).join(', ');
+  // `dueDate` is only kept when it was paid on another day. `more` is what else was typed in for
+  // an upcoming one: its note, goal, and budget.
+  return { id: uid(), type: r.type, date, created: stamp(), amount, accountId: r.accountId, categoryId: r.categoryId, name: r.name, recurringId: r.id, time: '', ...(date !== r.next && { dueDate: r.next }), ...r.more, ...(note && { note }) };
 }
 // The latest payment, if nothing more is due this month. Something skipped has none.
 export function settledBy(state, r, today) {
@@ -275,7 +293,7 @@ export function settle(state, today, now = '24:00') {
   for (const r of state.recurring) {
     for (let n = 0; r.auto && r.next <= today && n < 600; n++) {
       state.tx.push(recurringTx(r, r.next));
-      r.next = nextOccurrence(r, r.next, state.settings.paydays);
+      moveOn(r, state.settings.paydays);
     }
   }
   for (const p of state.plans) {
@@ -283,6 +301,7 @@ export function settle(state, today, now = '24:00') {
       state.tx.push(planTx(p, info.next));
     }
   }
+  if (state.recurring.some(r => r.next === NEVER)) state.recurring = state.recurring.filter(r => r.next !== NEVER);
   for (const a of state.accounts) settleAccount(state, a, today, now);
   return state;
 }
@@ -290,7 +309,7 @@ export function settle(state, today, now = '24:00') {
 // ---------- What's due ----------
 export function needsYou(state, today) {
   const out = [];
-  for (const r of state.recurring) if (!r.auto && r.next <= today) out.push({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: r.amount, income: r.type === 'income' });
+  for (const r of state.recurring) if (!r.auto && r.next <= today) out.push({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: amountOn(r), income: r.type === 'income' });
   for (const p of state.plans) {
     const { paid } = planInfo(state, p);
     for (let k = paid; !p.auto && k < p.count && addMonths(p.first, k, p.day) <= today; k++)
@@ -345,18 +364,151 @@ export function upcoming(state, today, end) {
 }
 
 // ---------- Totals ----------
+// An entry with `skip` still moves its account's balance, but isn't counted as spending or income.
 export function totals(state, start, end) {
   const byCat = {};
   let spent = 0, income = 0, interest = 0;
   for (const t of state.tx) {
-    if (t.date < start || t.date > end) continue;
+    if (t.date < start || t.date > end || t.skip) continue;
     if (t.type === 'expense') { spent += t.amount; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount; }
     if (t.type === 'income') income += t.amount;
     if (t.type === 'interest') interest += t.amount;
   }
   return { spent, income, interest, byCat };
 }
+// What was spent on each day, for days with any.
+export function spentByDay(state, start, end) {
+  const days = {};
+  for (const t of state.tx) if (t.type === 'expense' && !t.skip && t.date >= start && t.date <= end) days[t.date] = (days[t.date] || 0) + t.amount;
+  return days;
+}
+// All accounts together at the end of each day: cash and banks, minus what's owed on cards.
+// It's worked out backwards from today, so an account added later doesn't look like a jump.
+export function balanceHistory(state, today, days) {
+  const live = state.accounts.filter(a => !a.archived), changed = {};
+  let total = live.reduce((s, a) => s + balance(state, a), 0);
+  for (const t of state.tx) for (const a of live) {
+    const change = deltaFor(t, a);
+    if (change) changed[t.date] = (changed[t.date] || 0) + change;
+  }
+  for (const [date, change] of Object.entries(changed)) if (date > today) total -= change;
+  const out = [];
+  for (let n = 0, date = today; n <= days; n++, date = addDays(date, -1)) {
+    out.push({ date, total });
+    total -= changed[date] || 0;
+  }
+  return out.reverse();
+}
+
+// ---------- Budgets ----------
+// A budget repeats every `period` ('monthly', 'payday', 'weekly', or 'yearly'), counted from its
+// `start`, or is for one stretch of days ('once', until `end`). It counts:
+//   mode 'all'    everything spent, or only on some accounts (`accounts`) and categories (`cats`,
+//                 which are the ones left out if `except` is on)
+//   mode 'added'  only what was added to it
+// `limits` has the most to spend on each main category.
+export function budgetPeriod(b, date, paydays) {
+  if (b.period === 'once') return { start: b.start, end: b.end };
+  if (b.period === 'payday') { const { start, end } = paydayPeriod(date, paydays); return { start, end }; }
+  if (b.period === 'weekly') {
+    const start = addDays(b.start, Math.floor(diffDays(b.start, date) / 7) * 7);
+    return { start, end: addDays(start, 6) };
+  }
+  const step = b.period === 'yearly' ? 12 : 1, [y, m, day] = parts(b.start), [toY, toM] = parts(date);
+  let n = Math.floor(((toY - y) * 12 + toM - m) / step) * step;
+  if (addMonths(b.start, n, day) > date) n -= step;
+  return { start: addMonths(b.start, n, day), end: addDays(addMonths(b.start, n + step, day), -1) };
+}
+export function mainCatId(state, id) {
+  const parent = state.categories.find(c => c.id === id)?.parentId;
+  return parent && state.categories.some(c => c.id === parent) ? parent : id;
+}
+export function inBudget(state, b, t) {
+  if (t.type !== 'expense' || t.skip) return false;
+  if (b.mode === 'added') return t.budgetId === b.id;
+  if (b.accounts?.length && !b.accounts.includes(t.accountId)) return false;
+  return !b.cats?.length || b.cats.includes(mainCatId(state, t.categoryId)) !== !!b.except;
+}
+// How a budget is doing in the period that `date` is in.
+export function budgetInfo(state, b, today, date = today) {
+  const { start, end } = budgetPeriod(b, date, state.settings.paydays);
+  const list = state.tx.filter(t => t.date >= start && t.date <= end && inBudget(state, b, t));
+  const spent = list.reduce((s, t) => s + t.amount, 0), left = b.amount - spent;
+  const now = start <= today && today <= end, days = diffDays(start, end) + 1, daysLeft = now ? diffDays(today, end) + 1 : 0;
+  const byCat = {};
+  for (const t of list) byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
+  return { start, end, list, spent, left, now, days, daysLeft, byCat, perDay: left > 0 && daysLeft ? Math.floor(left / daysLeft) : 0 };
+}
+// Its latest periods, oldest first. It goes back only as far as there's something in it.
+export function budgetHistory(state, b, today, most = 6) {
+  const first = state.tx.filter(t => inBudget(state, b, t)).reduce((min, t) => (t.date < min ? t.date : min), today);
+  const out = [];
+  for (let date = today; out.length < most; date = addDays(out[0].start, -1)) {
+    if (out.length && (b.period === 'once' || date < first)) break;
+    const { start, end, spent } = budgetInfo(state, b, today, date);
+    out.unshift({ start, end, spent });
+  }
+  return out;
+}
+
+// ---------- Goals ----------
+// Money put toward something: 'save' adds up what's set aside, 'spend' what's paid toward it.
+// `already` is what it started with.
+export function towardGoal(g, t) {
+  if (t.type === 'transfer') return t.amount;
+  if (t.type !== 'expense' && t.type !== 'income') return 0;
+  return (t.type === 'income') === (g.kind === 'save') ? t.amount : -t.amount;
+}
+export function goalInfo(state, g, today) {
+  const list = state.tx.filter(t => t.goalId === g.id);
+  const saved = (g.already || 0) + list.reduce((s, t) => s + towardGoal(g, t), 0), left = Math.max(0, g.target - saved);
+  const months = g.due && g.due > today ? Math.max(1, Math.ceil(diffDays(today, g.due) / 30.5)) : 0;
+  return { list, saved, left, done: left === 0, aMonth: months && left ? Math.ceil(left / months) : 0 };
+}
+
 // ---------- Starting data and backups ----------
+// Data saved by older versions doesn't have these yet.
+export function upgrade(state) {
+  for (const list of ['budgets', 'goals', 'pins']) state[list] ??= [];
+  for (const c of state.categories) if (!c.parentId) c.color ||= categoryColor(state.categories, c);
+  // Banks get theirs first, so nothing else takes it.
+  for (const a of state.accounts) if (!a.color && bankColor(a) && !state.accounts.some(x => x.color === bankColor(a))) a.color = bankColor(a);
+  for (const a of state.accounts) a.color ||= accountColor(state.accounts, a);
+  return state;
+}
+
+// ---------- Colors ----------
+// Every main category and account has one. Subcategories use their category's, unless they have
+// their own. The order
+// keeps neighbors easy to tell apart, also for people who are color-blind.
+export const COLORS = ['blue', 'orange', 'aqua', 'yellow', 'pink', 'green', 'violet', 'red', 'sky', 'lime', 'brown', 'navy', 'lilac', 'teal', 'peach', 'plum', 'gray'];
+export const isColor = color => COLORS.includes(color) || /^#[0-9a-f]{6}$/i.test(color); // or any other
+const USUAL_COLOR = {
+  groceries: 'green', food: 'orange', transport: 'aqua', bills: 'lime', load: 'sky', subs: 'brown', shopping: 'pink',
+  home: 'blue', health: 'red', family: 'yellow', fun: 'violet', fees: 'gray', other: 'gray', otherin: 'gray',
+};
+const BANK_COLOR = [
+  [/g-?cash/i, 'blue'], [/mari ?bank|sea ?bank|union ?bank/i, 'orange'], [/maya|land ?bank/i, 'green'], [/\bbpi\b|china ?bank/i, 'red'],
+  [/\bbdo\b/i, 'yellow'], [/metro ?bank|\brcbc\b|\bpnb\b/i, 'sky'], [/security ?bank/i, 'lime'], [/go ?tyme/i, 'aqua'],
+  [/east ?west|tonik/i, 'violet'],
+];
+// The wished one if nothing else has it, or else the one used least.
+function freeColor(others, wish) {
+  const uses = color => others.filter(x => x.color === color).length;
+  if (wish && !uses(wish)) return wish;
+  const least = Math.min(...COLORS.map(uses)), free = COLORS.filter(color => uses(color) === least);
+  // When all are taken, it's shared with one from the end, as the first ones have the most spending.
+  return least ? free.at(-1) : free[0];
+}
+export function categoryColor(categories, { id, type }) {
+  if (USUAL_COLOR[id]) return USUAL_COLOR[id];
+  // Ones that don't have theirs yet still keep their usual color free.
+  const others = categories.filter(c => c.id !== id && c.type === type && !c.parentId && !c.archived);
+  return freeColor(others.map(c => ({ color: c.color || USUAL_COLOR[c.id] })));
+}
+// Like its logo. An uploaded picture says nothing about the bank.
+const bankColor = ({ name = '', logo = '' }) => BANK_COLOR.find(([bank]) => bank.test(`${name} ${logo.length < 20 ? logo : ''}`))?.[1];
+export const accountColor = (accounts, account) => freeColor(accounts.filter(a => a.id !== account.id && !a.archived), bankColor(account));
 const cat = (id, icon, name, type = 'expense') => ({ id, icon, name, type });
 export function freshState() {
   return {
@@ -370,7 +522,7 @@ export function freshState() {
       cat('salary', '💼', 'Salary', 'income'), cat('bonus', '🎁', '13th month & bonus', 'income'),
       cat('side', '💻', 'Side income', 'income'), cat('otherin', '💰', 'Other income', 'income'),
     ],
-    accounts: [], tx: [], recurring: [], plans: [], debts: [],
+    accounts: [], tx: [], recurring: [], plans: [], debts: [], budgets: [], goals: [], pins: [],
   };
 }
 export function readBackup(text) {
@@ -396,4 +548,11 @@ export function groupCats(byCat, categories) {
   }
   for (const g of out.values()) g.subs.sort((a, b) => b.sum - a.sum);
   return [...out.values()].sort((a, b) => b.sum - a.sum);
+}
+
+// Parts of a whole under 2%, joined into one at the end. A single one stays as it is.
+export function joinTiny(parts, least = .02) {
+  const tiny = parts.filter(p => p.share < least);
+  if (tiny.length < 2) return parts;
+  return [...parts.filter(p => p.share >= least), { share: tiny.reduce((all, p) => all + p.share, 0), off: tiny.every(p => p.off) }];
 }

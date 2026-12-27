@@ -1,11 +1,11 @@
 // Adding or editing an expense, income, or transfer. It has a page of its own. Money
 // lent, borrowed, collected, or paid back is added here too, and goes to Utang.
 import * as L from '../logic.js';
-import { $, sheet, toast } from '../ui/dom.js';
-import { commit, state, today } from '../ui/state.js';
+import { $, esc, sheet, toast } from '../ui/dom.js';
+import { commit, forgetUndo, persist, state, today } from '../ui/state.js';
 import { day, groupDigits, money, toInput } from '../ui/format.js';
 import { accounts, accOf, byId, catOf, isAsset, nameOf, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
-import { catChip, emoji, laterChip, svg } from '../ui/icons.js';
+import { catChip, emoji, iconChip, iconOf, laterChip, svg } from '../ui/icons.js';
 import { close } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
 import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
@@ -14,11 +14,12 @@ import { accountForm, editCorrection } from './accounts.js';
 import { newPlanDefaults } from './pay-later.js';
 import { addDebt, addPayment, debtForm, editDebtPayment, openDebts, showDebt } from './utang.js';
 
-export const dateAndTime = showIf => ({
+// `max` is the latest day it can be, and `timeIf` when to ask for the time.
+export const dateAndTime = (showIf, { max = today, timeIf = showIf } = {}) => ({
   group: 'when',
   fields: [
-    { key: 'date', label: 'Date', type: 'date', max: today, words: true, showIf },
-    { key: 'time', label: 'Time (optional)', type: 'time', optional: true, words: true, showIf },
+    { key: 'date', label: 'Date', type: 'date', max, words: true, showIf },
+    { key: 'time', label: 'Time (optional)', type: 'time', optional: true, words: true, showIf: timeIf },
   ],
 });
 export const inFuture = v => (v.date === L.todayStr() && v.time > L.clock() ? { time: "This can't be in the future." } : {});
@@ -41,33 +42,33 @@ function utangOptions() {
   return all;
 }
 
-// `tx` is the entry to edit.
-export function transactionForm(tx) {
+// `tx` is the entry to edit. A new one can start `from` a pinned entry, or an earlier one.
+export function transactionForm(tx, from) {
   if (!accounts().length) {
     accountForm();
     return toast('Add an account first.');
   }
   // Removed accounts still show for the entries that used them.
   const usable = id => state.accounts.filter(a => !a.archived || a.id === id);
-  const all = usable(tx?.accountId), from = all.filter(isAsset), to = usable(tx?.toAccountId);
+  const start = from, all = usable(tx?.accountId), own = all.filter(isAsset), to = usable(tx?.toAccountId);
   const fee = tx && state.tx.find(t => t.feeOf === tx.id);
   // Each type starts with the accounts it used last.
   const { lastAccount, lastIncome, lastFrom, lastTo } = state.settings;
   const lastUsed = all.find(a => a.id === lastAccount) || all[0];
-  const paidFrom = from.find(a => a.id === lastFrom) || from[0], others = to.filter(a => a.id !== paidFrom?.id);
+  const paidFrom = own.find(a => a.id === lastFrom) || own[0], others = to.filter(a => a.id !== paidFrom?.id);
 
   const values = {
     kind: 'expense',
     date: today,
     time: L.clock(),
     accountId: lastUsed.id,
-    inAccount: (from.find(a => a.id === lastIncome) || from[0])?.id,
+    inAccount: (own.find(a => a.id === lastIncome) || own[0])?.id,
     fromId: paidFrom?.id,
     toId: (others.find(a => a.id === lastTo) || others[0])?.id,
     count: 3,
     first: L.addMonths(today, 1),
     utang: 'lent',
-    utangAccount: (from.find(a => a.id === lastAccount) || from[0])?.id,
+    utangAccount: (own.find(a => a.id === lastAccount) || own[0])?.id,
     collectFrom: openDebts('owed')[0]?.id,
     payBackTo: openDebts('owe')[0]?.id,
   };
@@ -86,7 +87,20 @@ export function transactionForm(tx) {
       cat: tx.categoryId,
       catIn: tx.categoryId,
       fee: fee?.amount,
+      goalId: tx.goalId,
+      budgetId: tx.budgetId,
+      skip: tx.skip ? 'yes' : '',
     });
+  }
+  if (start) {
+    const inUse = id => (accounts().some(a => a.id === id) ? id : null), category = byId('categories', start.categoryId)?.archived ? null : start.categoryId;
+    const filled = {
+      kind: start.type, amount: start.amount, name: nameOf(start), note: noteOf(start), accountId: inUse(start.accountId), inAccount: inUse(start.accountId),
+      fromId: inUse(start.accountId), toId: inUse(start.toAccountId), cat: category, catIn: category, goalId: start.goalId, budgetId: start.budgetId, skip: start.skip && 'yes',
+    };
+    for (const [key, value] of Object.entries(filled)) if (value != null) values[key] = value;
+    // Money for a goal shouldn't go back to where it came from.
+    if (values.fromId === values.toId) values.toId = to.find(a => a.id !== values.fromId && isAsset(a))?.id;
   }
 
   const kindOf = v => v.kind || values.kind;
@@ -97,10 +111,15 @@ export function transactionForm(tx) {
   const canPayLater = !tx;
   const onLater = v => isExpense(v) && !!v.accountId?.startsWith(LATER);
   const notLater = v => !onLater(v);
-  const canTransfer = from.length && state.accounts.length > 1;
-  const kinds = [['expense', 'Expense'], ['income', 'Income'], ...(canTransfer ? [['transfer', 'Transfer']] : []), ...(!tx && from.length ? [['utang', 'Utang']] : [])];
+  // Something new with a later date is only counted once it's paid.
+  const isUpcoming = v => !tx && (isExpense(v) || isIncome(v)) && notLater(v) && v.date > today;
+  const goals = state.goals.filter(g => g.id === values.goalId || !L.goalInfo(state, g, today).done);
+  const budgets = state.budgets.filter(b => b.mode === 'added' && (b.id === values.budgetId || b.period !== 'once' || b.end >= today));
+  const choose = (key, label, list, showIf) => (list.length ? [{ key, label, type: 'pills', optional: true, options: [['', 'None'], ...list.map(x => [x.id, x.name, iconChip(iconOf(x))])], showIf }] : []);
+  const canTransfer = own.length && state.accounts.length > 1;
+  const kinds = [['expense', 'Expense'], ['income', 'Income'], ...(canTransfer ? [['transfer', 'Transfer']] : []), ...(!tx && own.length ? [['utang', 'Utang']] : [])];
   // Cards and pay later are paid for later, so they're on a second line together.
-  const cards = from.length ? all.filter(a => !isAsset(a)) : [];
+  const cards = own.length ? all.filter(a => !isAsset(a)) : [];
   const secondLine = [...accountOptions(cards), ...(canPayLater ? payLaterOptions() : [])];
   const secondLabel = !cards.length ? 'Pay later' : canPayLater ? 'Credit cards and pay later' : 'Credit cards';
   const accountField = (key, label, list, showIf) => ({ key, label, type: 'pills', options: accountOptions(list), showIf });
@@ -124,9 +143,10 @@ export function transactionForm(tx) {
     isNew: !tx,
     title: tx ? 'Edit transaction' : 'Add transaction',
     values,
-    focus: tx ? null : 'name',
+    focus: tx ? null : start ? 'amount' : 'name',
     fields: [
       { key: 'kind', label: 'Type', type: 'seg', options: kinds, hideLabel: true },
+      ...(!tx && !start && state.pins.length ? [{ key: 'pins', type: 'html', html: pinned(), showIf: v => !isUtang(v) }] : []),
       { key: 'utang', label: 'What happened', type: 'pills', options: utangOptions(), hideLabel: true, showIf: isUtang },
       { key: 'collectFrom', label: 'From', type: 'pills', options: openDebts('owed').map(owedPill), showIf: isUtangKind('collected') },
       { key: 'payBackTo', label: 'To', type: 'pills', options: openDebts('owe').map(owedPill), showIf: isUtangKind('repaid') },
@@ -140,17 +160,23 @@ export function transactionForm(tx) {
           { key: 'catLine', type: 'html', html: categoryLine(categories), showIf: v => isExpense(v) || isIncome(v) },
         ],
       },
-      dateAndTime(notLater),
+      dateAndTime(notLater, tx ? {} : { max: null, timeIf: v => notLater(v) && !(v.date > today) }),
+      { key: 'later', type: 'html', html: '<p class="hint upcoming">This will be upcoming. It won’t change your balance until you mark it as paid.</p>', showIf: isUpcoming },
       ...categories,
-      { ...accountField('accountId', 'Paid with', from.length ? from : all, isExpense), more: secondLine.length && { label: secondLabel, options: secondLine } },
+      { ...accountField('accountId', 'Paid with', own.length ? own : all, isExpense), more: secondLine.length && { label: secondLabel, options: secondLine } },
       ...(canPayLater ? laterFields : []),
       accountField('inAccount', 'Goes to', all, isIncome),
-      accountField('fromId', 'From', from, isTransfer),
+      accountField('fromId', 'From', own, isTransfer),
       accountField('toId', 'To', to, isTransfer),
-      accountField('utangAccount', 'Account', from, isUtang),
+      accountField('utangAccount', 'Account', own, isUtang),
       { key: 'due', label: 'Due (optional)', type: 'date', optional: true, showIf: isLoan },
       { key: 'fee', label: 'Transfer fee, if any', type: 'money', showIf: isTransfer },
       { key: 'note', label: 'Note (optional)', type: 'text', optional: true, placeholder: 'Note', hideLabel: true, showIf: notLater },
+      ...choose('goalId', 'Goal', goals, v => !isUtang(v) && notLater(v)),
+      ...choose('budgetId', 'Budget', budgets, v => isExpense(v) && notLater(v)),
+      { key: 'skip', label: 'Leave out of totals', type: 'switch', optional: true, showIf: v => (isExpense(v) || isIncome(v)) && notLater(v) },
+      ...(tx ? [{ key: 'more', type: 'html', html: `<div class="btns"><button type="button" class="btn soft" data-a="again" data-id="${esc(tx.id)}">Add again</button><button type="button" class="btn soft" data-a="pin" data-id="${esc(tx.id)}">${pinOf(tx) ? 'Unpin' : 'Pin'}</button></div>` }] : []),
+      ...(start?.pinned ? [{ key: 'more', type: 'html', html: `<button type="button" class="btn soft wide" data-a="unpin" data-id="${esc(start.id)}">Unpin this</button>` }] : []),
     ],
     // The icon next to the name is the one the entry will have in lists. Tapping it
     // chooses the category.
@@ -185,6 +211,7 @@ export function transactionForm(tx) {
     check(v) {
       const debt = debtIn(v), left = debt && L.debtLeft(state, debt);
       if (debt && v.amount > left) return { amount: `Only ${money(left)} is left.` };
+      if (v.date > today && !isUpcoming(v)) return { date: "This can't be in the future." };
       return isTransfer(v) && v.fromId === v.toId ? { toId: 'Choose a different account.' } : inFuture(v);
     },
     danger: tx && { label: 'Delete', run: () => deleteTransaction(tx) },
@@ -192,6 +219,7 @@ export function transactionForm(tx) {
       const where = { accountId: v.utangAccount };
       if (isLoan(v)) return addDebt({ ...v, ...where, dir: v.utang === 'borrowed' ? 'owe' : 'owed' });
       if (isUtang(v)) return addPayment(debtIn(v), { ...v, ...where });
+      if (isUpcoming(v)) return saveUpcoming({ ...v, kind: kindOf(v) });
       return onLater(v) ? savePayLater(v) : saveTransaction({ ...v, kind: kindOf(v) }, tx);
     },
   });
@@ -242,6 +270,7 @@ function saveTransaction(v, old) {
       }
       removeWithFee(old);
     }
+    Object.assign(entry, extras(v));
     state.tx.push(entry);
     if (v.fee) {
       state.tx.push(newTx({ type: 'expense', amount: v.fee, date: v.date, time: v.time, accountId: v.fromId, categoryId: 'fees', name: 'Transfer fee', feeOf: entry.id }));
@@ -252,6 +281,42 @@ function saveTransaction(v, old) {
     if (v.kind === 'transfer' && accOf(v.toId).type !== 'card') Object.assign(state.settings, { lastFrom: v.fromId, lastTo: v.toId });
   }, old ? 'Changes saved' : added());
 }
+const extras = v => ({ ...(v.goalId && { goalId: v.goalId }), ...(v.budgetId && { budgetId: v.budgetId }), ...(v.skip && { skip: true }) });
+// It waits in Bills until it's marked as paid, or received.
+function saveUpcoming(v) {
+  const income = v.kind === 'income', categoryId = income ? v.catIn : v.cat;
+  const item = {
+    id: L.uid(),
+    type: v.kind,
+    name: v.name || catOf(categoryId).name,
+    amount: v.amount,
+    freq: 'once',
+    next: v.date,
+    day: +v.date.slice(8),
+    auto: false,
+    accountId: income ? v.inAccount : v.accountId,
+    categoryId,
+    more: { ...(v.note && { note: v.note }), ...extras(v) },
+  };
+  commit(() => state.recurring.push(item), `${item.name} added to upcoming, ${day(v.date)}`);
+}
+
+// ---------- Pinned entries ----------
+// Things you log often, ready to fill in the form. `from` is the entry it was made from.
+const pinOf = tx => state.pins.find(p => p.from === tx.id);
+const pinned = () => `<div class="pins" role="group" aria-label="Pinned">${state.pins.map(p => `<button type="button" data-a="usePin" data-id="${esc(p.id)}">${p.type === 'transfer' ? emoji(svg('swap')) : catChip(catOf(p.categoryId))}<span>${esc(p.name || (p.type === 'transfer' ? `To ${accOf(p.toAccountId).name}` : catOf(p.categoryId).name))}</span><span class="num">${money(p.amount)}</span></button>`).join('')}</div>`;
+function savePins(list) {
+  state.pins = list;
+  forgetUndo();
+  persist();
+}
+function togglePin(tx, button) {
+  const { type, amount, accountId, toAccountId, categoryId, goalId, budgetId, skip } = tx;
+  const pin = { id: L.uid(), pinned: true, from: tx.id, type, amount, name: nameOf(tx), note: noteOf(tx), accountId, toAccountId, categoryId, goalId, budgetId, skip };
+  savePins(pinOf(tx) ? state.pins.filter(p => p.from !== tx.id) : [...state.pins, pin]);
+  button.textContent = pinOf(tx) ? 'Pinned. Tap to unpin' : 'Pin';
+}
+
 function savePayLater(v) {
   const provider = providerIn(v);
   const plan = {
@@ -319,5 +384,12 @@ export const transactionActions = {
   add: () => transactionForm(),
   tx: d => openTransaction(byId('tx', d.id)),
   useMatch,
+  again: d => transactionForm(null, byId('tx', d.id)),
+  usePin: d => transactionForm(null, byId('pins', d.id)),
+  pin: d => togglePin(byId('tx', d.id), $('[data-a=pin]')),
+  unpin: d => {
+    savePins(state.pins.filter(p => p.id !== d.id));
+    transactionForm();
+  },
   payCard: d => payCard(byId('accounts', d.id)),
 };

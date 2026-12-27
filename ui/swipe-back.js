@@ -19,7 +19,7 @@ function target() {
     return { box: sheet, stays: unsaved(), run: () => (unsaved() ? cancel.click() : close(true)) };
   }
   const button = view.querySelector('.top.sub .lead-in button')
-    || (ui.tab === 'spending' && ui.view === 'all' && ui.listFrom === 'spending' && view.querySelector('[data-a=view][data-id=summary]'))
+    || view.querySelector('[data-a=closeCat]')
     || (ui.tab === 'spending' && ui.view === 'all' && ui.listFrom === 'home' && $('#nav [data-id=home]'))
     || (ui.seenFrom === 'home' && ui.tab === 'accounts' && $('#nav [data-id=home]'));
   return button && { box: view, run: () => button.click() };
@@ -28,11 +28,12 @@ function target() {
 // ---------- The swipe ----------
 // It can start anywhere, except on something that moves sideways itself. Right at the
 // edge it always goes back.
-const slidesItself = from => !!from.closest('input:not([type=radio], [type=checkbox]), select, textarea')
+const slidesItself = from => !!from.closest('input:not([type=radio], [type=checkbox]), select, textarea, .plot')
   || [...document.querySelectorAll('.pills, .cats')].some(line => line.contains(from) && line.scrollWidth > line.clientWidth + 1);
 
 function start({ clientX, clientY }, e) {
   swipe = null;
+  if (e.target.closest('.grip')) return;
   const atEdge = clientX <= EDGE;
   if (!atEdge && slidesItself(e.target)) return;
   const found = target();

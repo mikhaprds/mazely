@@ -1,12 +1,12 @@
 // Lets a mouse drag things the way a finger does: a line of choices sideways, and the
 // page or drawer up and down. Phones scroll by themselves, so touches are left alone.
 const LINES = '.pills, .cats';
-const TYPED_IN = 'input:not([type=radio], [type=checkbox]), select, textarea';
+const NOT_HERE = 'input:not([type=radio], [type=checkbox]), select, textarea, .grip';
 let drag = null;
 
 addEventListener('pointerdown', e => {
   drag = null;
-  if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest(TYPED_IN)) return;
+  if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest(NOT_HERE)) return;
   const page = e.target.closest('dialog') || document.scrollingElement;
   drag = { x: e.clientX, y: e.clientY, line: e.target.closest(LINES), page, moving: null };
 });

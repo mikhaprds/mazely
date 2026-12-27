@@ -30,13 +30,20 @@ export const catOf = id => byId('categories', id) || { name: 'Other', icon: 'ðŸ“
 export const parentOf = c => (c?.parentId ? byId('categories', c.parentId) : undefined);
 export const mainCats = type => state.categories.filter(c => c.type === type && !c.archived && !parentOf(c));
 export const subsOf = id => state.categories.filter(c => c.parentId === id && !c.archived);
+// One that has its category's color follows it when that changes, so only another one is kept.
+export function setSubColor(sub, color) {
+  if (color && color !== parentOf(sub).color) sub.color = color;
+  else delete sub.color;
+}
 // Adds a category, or returns the one that already has that name.
-export function addCategory(type, name, icon, parentId) {
+export function addCategory(type, name, icon, parentId, color) {
   const same = state.categories.find(c => c.type === type && !c.archived
     && (c.parentId || '') === (parentId || '')
     && c.name.toLowerCase() === name.toLowerCase());
   if (same) return same;
   const added = { id: L.uid(), type, name, icon, ...(parentId ? { parentId } : {}) };
+  if (parentId) setSubColor(added, color);
+  else added.color = color || L.categoryColor(state.categories, added);
   state.categories.push(added);
   return added;
 }
