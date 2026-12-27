@@ -1,53 +1,53 @@
-// Bills: what's due soon, and tabs for everything recurring, pay later, and utang.
+// Bills: everything to pay in one list, and tabs for subscriptions, pay later (with credit
+// cards), and utang.
 import * as L from '../logic.js';
 import { state, today, ui } from '../ui/state.js';
 import { render } from '../ui/router.js';
-import { day, dueWhen, money, plural } from '../ui/format.js';
-import { sum } from '../ui/lookups.js';
-import { dueChip, iconBtn } from '../ui/icons.js';
-import { card, dueName, dueNow, empty, joinLater, row, section, segmented } from '../ui/parts.js';
-import { recurringTab } from './recurring.js';
+import { when } from '../ui/format.js';
+import { accounts, isAsset, isCardFee } from '../ui/lookups.js';
+import { iconBtn } from '../ui/icons.js';
+import { card, dueRow, empty, joinLater, section, segmented } from '../ui/parts.js';
+import { incomeSection, isIncome, isSubscription, subscriptionsTab } from './recurring.js';
 import { payLaterTab } from './pay-later.js';
 import { utangTab } from './utang.js';
 
-const TABS = [['due', 'Due soon'], ['recurring', 'Recurring'], ['later', 'Pay later'], ['utang', 'Utang']];
+const TABS = [['due', 'All'], ['subs', 'Subscriptions'], ['later', 'Pay later'], ['utang', 'Utang']];
 
 export function billsScreen() {
-  const content = { due: dueTab, recurring: recurringTab, later: payLaterTab, utang: utangTab }[ui.bills];
+  const content = { due: allTab, subs: subscriptionsTab, later: payLaterTab, utang: utangTab }[ui.bills];
   // The plus adds to the tab you're on. Empty tabs have their own button instead.
   const add = {
-    due: iconBtn('plus', 'editRecurring', '', 'Add a bill'),
-    recurring: state.recurring.length && iconBtn('plus', 'editRecurring', '', 'Add a subscription, bill, or income'),
-    later: state.plans.length && iconBtn('plus', 'editPlan', '', 'Add pay later'),
-    utang: state.debts.length && iconBtn('plus', 'editDebt', '', 'Add utang'),
+    due: iconBtn('plus', 'addBill', 'expense', 'Add a bill, income, or utang'),
+    subs: state.recurring.some(isSubscription) && iconBtn('plus', 'addBill', 'expense', 'Add a bill, income, or utang'),
+    later: (state.plans.some(p => L.planInfo(state, p).left) || accounts(a => !isAsset(a)).length) && iconBtn('plus', 'editPlan', '', 'Add pay later'),
+    utang: state.debts.length && iconBtn('plus', 'addBill', 'utang', 'Add a bill, income, or utang'),
   }[ui.bills];
   return `<div class="top"><h1>Bills</h1>${add ? `<div>${add}</div>` : ''}</div>${segmented('bills', TABS, ui.bills)}${content()}`;
 }
 
-function dueTab() {
-  const now = L.needsYou(state, today), week = L.addDays(today, 7), month = L.addDays(today, 30);
-  const isNow = due => now.some(x => x.id === due.id && x.date === due.date);
-  const coming = L.upcoming(state, today, month).filter(due => !isNow(due));
-  if (!now.length && !coming.length) {
-    return `<section>${empty('🌤️', 'Nothing due', 'Bills, subscriptions, pay later, and utang due in the next 30 days show up here.')}</section>`;
-  }
-  return dueNow(now)
-    + dueGroup('Next 7 days', coming.filter(due => due.date <= week), now.length ? '' : 'Nothing due this week.')
-    + dueGroup('Later, until ' + day(month), coming.filter(due => due.date > week));
-}
-function dueGroup(title, list, whenEmpty) {
-  if (!list.length && !whenEmpty) return '';
-  const items = joinLater(list);
-  const total = items.length > 1 ? `<span class="num muted">${money(sum(list, due => due.amount))}</span>` : '';
-  return section(title, card(items.map(dueRow).join('') || `<p class="none muted">${whenEmpty}</p>`), total);
-}
-function dueRow(due) {
-  const action = { recurring: 'bill', plan: 'plan', later: 'payLater', debt: 'debt' }[due.kind];
-  let small = '';
-  if (due.auto) small = 'Automatic';
-  else if (due.items) small = plural(due.items, 'item');
-  else if (due.of) small = `${due.n} of ${due.of}`;
-  return row({ action, id: due.id, chip: dueChip(due), title: dueName(due), note: `Due ${dueWhen(due.date)}`, amount: money(due.amount), small });
+const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+// A card's monthly fee adds itself to every statement, so it's already in the card's bill.
+const inCardBill = r => isCardFee(r) && r.auto && r.freq === 'monthly';
+
+function allTab() {
+  const month = L.addDays(today, 30);
+  const bills = state.recurring.filter(r => !isIncome(r) && !inCardBill(r));
+
+  // What's due in the next 30 days, late ones first. A weekly bill shows once. A paid one
+  // moves to its next date: the payment itself is in the transactions.
+  const others = L.upcoming(state, today, month).filter(due => due.kind !== 'recurring');
+  const asDue = r => ({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: r.amount });
+  const due = [...bills.filter(r => r.next <= month).map(asDue), ...others, ...L.cardBills(state, today)];
+  const toPay = [
+    ...joinLater(due.filter(x => x.date <= today), true),
+    ...joinLater(due.filter(x => x.date > today)),
+  ].sort(byDate);
+
+  const later = bills.filter(r => r.next > month).map(asDue).sort(byDate);
+  const content = (toPay.length ? section('To pay', card(toPay.map(x => dueRow(x, `Due ${when(x.date)}`)).join(''))) : '')
+    + (later.length ? section('Later', card(later.map(x => dueRow(x)).join(''))) : '')
+    + incomeSection();
+  return content || `<section>${empty('🌤️', 'No bills yet', 'Add things like Netflix, Meralco, or rent. Your credit card bills show up here too.', '<button class="btn" data-a="addBill" data-id="expense">Add one</button>')}</section>`;
 }
 
 export const billsActions = {

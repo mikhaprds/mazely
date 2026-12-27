@@ -1,7 +1,7 @@
-// Settings: paydays, what Home shows, and backups.
+// Settings: paydays, what Home shows, backups, and starting over.
 import * as L from '../logic.js';
 import { $, toast, view } from '../ui/dom.js';
-import { commit, persist, setState, state, today } from '../ui/state.js';
+import { commit, persist, resetFilters, setState, state, today } from '../ui/state.js';
 import { go, render } from '../ui/router.js';
 import { day, ordinal, plural } from '../ui/format.js';
 import { parentOf } from '../ui/lookups.js';
@@ -12,7 +12,7 @@ import { openForm } from '../ui/form.js';
 import { dayOfMonth } from './accounts.js';
 
 export function settingsScreen() {
-  const { paydays, cashOnly, lastBackup } = state.settings;
+  const { paydays, cashOnly, hideDueNow, hideTotal, lastBackup } = state.settings;
   const all = state.categories.filter(c => !c.archived), subs = all.filter(parentOf).length;
   const subCount = subs ? `, ${subs} ${subs === 1 ? 'subcategory' : 'subcategories'}` : '';
   const text = (title, note) => `<span class="grow"><span class="t">${title}</span><span class="s">${note}</span></span>`;
@@ -20,7 +20,10 @@ export function settingsScreen() {
   const button = (action, icon, title, note) => `<button type="button" class="row" data-a="${action}" data-id="">${emoji(icon)}${text(title, note)}</button>`;
   const general = toPage('categories', '🏷️', 'Categories', `${all.length - subs} categories${subCount}`)
     + button('paydays', '📅', 'Paydays', `The ${ordinal(paydays[0])} and ${ordinal(paydays[1])}`);
-  const home = `<button type="button" class="row" role="switch" aria-checked="${!cashOnly}" data-a="cashOnly">${emoji('💳')}<span class="grow"><span class="t wrap">Show credit cards and pay later</span></span><span class="switch" aria-hidden="true"></span></button>`;
+  const toggle = (action, icon, title, on) => `<button type="button" class="row" role="switch" aria-checked="${on}" data-a="${action}">${emoji(icon)}<span class="grow"><span class="t wrap">${title}</span></span><span class="switch" aria-hidden="true"></span></button>`;
+  const home = toggle('hideTotal', '💰', 'Show total balance', !hideTotal)
+    + toggle('hideDueNow', '⏰', 'Show “Due now”', !hideDueNow)
+    + toggle('cashOnly', '🗓️', 'Show “To pay”', !cashOnly);
   const backup = button('backup', '☁️', 'Save a backup', lastBackup ? `Last saved ${day(lastBackup)}` : 'Not saved yet')
     + button('restore', '📥', 'Restore a backup', 'Replaces what is in the app now');
   const backupNote = '<p class="hint">Your data stays on this phone. If you delete the app icon, it goes too, so keep a backup. Backup files are not locked with a password.</p>';
@@ -28,6 +31,7 @@ export function settingsScreen() {
     <section>${card(general)}</section>
     ${section('Home', card(home))}
     ${section('Backup', card(backup) + backupNote)}
+    ${state.accounts.length || state.tx.length ? `<section>${card(button('startOver', '🧹', 'Start over', state.sample ? 'Clears the sample data' : 'Clears everything in the app'))}</section>` : ''}
     <input type="file" id="file" accept=".json,application/json" hidden>`;
 }
 
@@ -83,16 +87,38 @@ view.addEventListener('change', e => {
   e.target.value = '';
 });
 
+// ---------- Starting over ----------
+function askToStartOver() {
+  const text = state.sample
+    ? 'This clears the sample data and anything you added to it.'
+    : 'This clears your accounts, transactions, bills, and categories from this phone. Save a backup first if you might want them back.';
+  const backup = state.sample ? '' : '<button type="button" class="btn soft" data-a="backup">Save a backup</button>';
+  show('Start over?', `<p>${text}</p><div class="btns" style="margin-top:18px">${backup}<button type="button" class="btn danger" data-a="doStartOver">Clear everything</button></div>`);
+}
+function startOver() {
+  close();
+  resetFilters();
+  commit(() => setState({ ...L.freshState(), ...state.sample }), 'Everything cleared');
+  go('home');
+}
+
+// Home's switches are saved by what they hide, so everything shows unless turned off.
+function flip(key) {
+  state.settings[key] = !state.settings[key];
+  persist();
+  $(`[data-a=${key}]`).setAttribute('aria-checked', !state.settings[key]);
+}
+
 export const settingsActions = {
   settings: () => go('settings'),
   paydays: paydayForm,
-  cashOnly: () => {
-    state.settings.cashOnly = !state.settings.cashOnly;
-    persist();
-    $('[data-a=cashOnly]').setAttribute('aria-checked', !state.settings.cashOnly);
-  },
+  hideTotal: () => flip('hideTotal'),
+  hideDueNow: () => flip('hideDueNow'),
+  cashOnly: () => flip('cashOnly'),
   backup: saveBackup,
   restore: () => $('#file').click(),
+  startOver: askToStartOver,
+  doStartOver: startOver,
   doRestore: () => {
     close();
     commit(() => setState(restoring), 'Backup restored');

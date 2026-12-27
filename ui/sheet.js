@@ -1,25 +1,30 @@
 // What opens on top of the app: a drawer for quick things, or a full page (`page`)
-// for adding and editing a transaction. Both are the same <dialog>.
+// for forms that would fill the screen anyway. Both are the same <dialog>.
 import { $, esc, sheet } from './dom.js';
 import { calm, glide, GLIDE, move } from './motion.js';
 import { iconBtn } from './icons.js';
 
 const isPage = () => sheet.classList.contains('page');
-let typed = false; // something was typed, so a swipe shouldn't throw it away
+let typed = false; // something was changed, so a swipe shouldn't throw it away
+let wrote = false; // text was typed, so Cancel asks first
+let asking = null; // the button that asks, until its second tap
 let pageY = 0; // how far the app behind was scrolled
 
 // ---------- Open and close ----------
-// `save` is the label of the save button. `edit` is the [action, id] of the pencil.
-export function show(title, body, { save, edit, page = false } = {}) {
+// `save` is the label of the save button, at the bottom of the screen. At the upper right,
+// `edit` is the [action, id] of a pencil, or `remove` is what a trash can is for.
+export function show(title, body, { save, edit, remove, page = false } = {}) {
   const replaces = sheet.open && $('#sheet-title')?.textContent !== title;
   const left = save ? '<button type="button" class="link" data-a="close">Cancel</button>' : iconBtn('x', 'close', '', 'Close');
-  const right = save ? `<button class="btn sm">${save}</button>` : edit ? iconBtn('edit', ...edit, 'Edit') : '<span></span>';
+  const right = remove ? iconBtn('trash', 'danger', '', remove) : edit ? iconBtn('edit', ...edit, 'Edit') : '<span></span>';
   sheet.innerHTML = `<form novalidate>
     <div class="sheet-top">${left}<h2 id="sheet-title" tabindex="-1" autofocus>${esc(title)}</h2>${right}</div>
     <div class="body">${body}</div>
+    ${save ? `<div class="save-bar"><button class="btn wide">${save}</button></div>` : ''}
   </form>`;
   sheet.classList.toggle('page', page);
-  typed = false;
+  typed = wrote = false;
+  stopAsking();
   if (!sheet.open) {
     pageY = scrollY;
     sheet.showModal();
@@ -29,8 +34,8 @@ export function show(title, body, { save, edit, page = false } = {}) {
 }
 
 // Closes at once, so whatever comes next isn't held up, while what was in the
-// drawer slides away in a stand-in.
-export function close() {
+// drawer slides away in a stand-in. `isGone` is for when a swipe already moved it away.
+export function close(isGone = false) {
   if (!sheet.open) return;
   const box = sheet.getBoundingClientRect(), scrolled = sheet.scrollTop, page = isPage();
   const form = sheet.firstElementChild;
@@ -38,7 +43,7 @@ export function close() {
   sheet.close();
   sheet.style.cssText = '';
   sheet.classList.remove('typing', 'page');
-  if (calm.matches || !form) return;
+  if (calm.matches || !form || isGone === true) return;
 
   const backdrop = document.createElement('div'), panel = document.createElement('div');
   backdrop.className = page ? 'leaving page' : 'leaving';
@@ -50,19 +55,40 @@ export function close() {
   document.body.append(backdrop);
   panel.scrollTop = scrolled;
 
-  const dim = .55 * (1 - draggedAway);
-  move(backdrop, [{ backgroundColor: `rgb(0 0 0 / ${dim})` }, { backgroundColor: 'rgb(0 0 0 / 0)' }], 200, { fill: 'forwards' });
+  move(backdrop, [{ opacity: 1 - draggedAway }, { opacity: 0 }], 200, { pseudoElement: '::before', fill: 'forwards' });
   move(panel, [{ transform: 'none' }, { transform: `translateY(${innerHeight - box.top}px)` }], 200, { easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
   setTimeout(() => backdrop.remove(), 200);
+}
+// Cancel. If text was typed, the first tap only asks, and the second one closes.
+const cancelButton = () => sheet.querySelector('.sheet-top .link');
+export const unsaved = () => sheet.open && wrote && asking?.button !== cancelButton();
+export function cancel() {
+  if (!unsaved() || !cancelButton() || askFirst(cancelButton(), 'Discard?')) close();
+}
+// The first tap on a button turns it into a question. True on the second one.
+export function askFirst(button, question) {
+  if (asking?.button === button) return true;
+  stopAsking();
+  asking = { button, before: button.innerHTML, timer: setTimeout(stopAsking, 3500) };
+  button.textContent = question;
+  button.classList.add('ask');
+  return false;
+}
+function stopAsking() {
+  if (!asking) return;
+  clearTimeout(asking.timer);
+  asking.button.innerHTML = asking.before;
+  asking.button.classList.remove('ask');
+  asking = null;
 }
 // The Escape key.
 sheet.addEventListener('cancel', e => {
   if (e.target !== sheet) return;
   e.preventDefault();
-  close();
+  cancel();
 });
 // A tap on the dimmed area beside a drawer. A page has nothing beside it.
-sheet.addEventListener('click', e => { if (e.target === sheet && !isPage()) close(); });
+sheet.addEventListener('click', e => { if (e.target === sheet && !isPage()) cancel(); });
 
 // ---------- Making room for the keyboard ----------
 // An iPhone keyboard covers the page instead of making it smaller, so the drawer is
@@ -77,13 +103,18 @@ function fit() {
   if (!sheet.open) return;
   const up = keyboardUp();
   const below = up ? `${Math.max(0, Math.round(fullHeight() - screen.height - screen.offsetTop))}px` : '';
-  const tallest = up ? `${Math.round(screen.height) - (isPage() ? 0 : 12)}px` : '';
-  if (sheet.style.marginBottom === below && sheet.style.maxHeight === tallest) return;
+  const room = page => (up ? `${Math.round(screen.height) - (page ? 0 : 12)}px` : ''), tallest = room(isPage());
+  if (sheet.style.marginBottom === below && sheet.style.maxHeight === tallest) return up && reveal();
   const scrolled = sheet.scrollTop;
   glide(() => {
     sheet.style.marginBottom = below;
     sheet.style.maxHeight = tallest;
     sheet.classList.toggle('typing', up);
+    // A drawer over the form
+    const inner = sheet.querySelector('dialog');
+    if (!inner) return;
+    Object.assign(inner.style, { marginBottom: below, maxHeight: room() });
+    inner.classList.toggle('typing', up);
   });
   if (up) return reveal();
   // iPhones keep the old scroll position when the drawer grows back, which can leave it
@@ -108,11 +139,12 @@ function reveal() {
   const input = document.activeElement;
   if (!sheet.contains(input) || !input.matches('input, select')) return;
   const field = (input.closest('.adder, .field') || input).getBoundingClientRect();
-  const box = sheet.getBoundingClientRect();
-  const hiddenAbove = box.top + sheet.querySelector('.sheet-top').offsetHeight + 4 - field.top;
-  const hiddenBelow = field.bottom - (box.bottom - 12);
+  const page = input.closest('dialog'), box = page.getBoundingClientRect();
+  const hiddenAbove = box.top + page.querySelector('.sheet-top').offsetHeight + 4 - field.top;
+  const saveBar = page === sheet ? page.querySelector('.save-bar')?.offsetHeight || 0 : 0;
+  const hiddenBelow = field.bottom - (box.bottom - 12 - saveBar);
   const distance = hiddenAbove > 0 ? -hiddenAbove : hiddenBelow > 0 ? Math.min(hiddenBelow, -hiddenAbove) : 0;
-  if (Math.abs(distance) > 1) sheet.scrollBy({ top: distance, behavior: calm.matches ? 'auto' : 'smooth' });
+  if (Math.abs(distance) > 1) page.scrollBy({ top: distance, behavior: calm.matches ? 'auto' : 'smooth' });
 }
 
 // iPhones shove the whole page up to show a field that's about to be covered. They
@@ -135,19 +167,27 @@ sheet.addEventListener('focusin', e => {
     if (keyboardUp()) reveal();
   }, 60);
 });
-sheet.addEventListener('input', () => { typed = true; });
+sheet.addEventListener('input', e => {
+  typed = true;
+  if (e.target.matches(OPENS_KEYBOARD)) wrote = true;
+});
 
 // ---------- Swipe down to close ----------
 // Works from anywhere once the drawer is scrolled to its top. If something has been
 // typed it only gives a little, so nothing is lost by accident. Pages don't swipe.
+// The same goes for a drawer that's open over a form.
+const hasText = box => (box === sheet ? typed : [...box.querySelectorAll('.adder:not([hidden]) .nm')].some(input => input.value));
 let drag = null;
 sheet.addEventListener('touchstart', e => {
-  const touch = e.touches[0];
-  drag = e.touches.length !== 1 ? null : {
+  const touch = e.touches[0], box = e.target.closest('dialog'), page = box.classList.contains('page');
+  drag = e.touches.length !== 1 || box.dataset.leaving ? null : {
+    box,
+    page,
+    stays: hasText(box),
     x: touch.clientX,
     y: touch.clientY,
     onHeader: !!e.target.closest('.sheet-top'),
-    outside: e.target === sheet && !isPage(),
+    outside: e.target === box && !page,
     moving: false,
     distance: 0,
     speed: 0, // pixels per millisecond
@@ -158,14 +198,15 @@ sheet.addEventListener('touchstart', e => {
 
 sheet.addEventListener('touchmove', e => {
   if (!drag || !e.cancelable) return;
-  const { clientX, clientY } = e.touches[0], down = clientY - drag.y, across = clientX - drag.x;
+  const { box } = drag, { clientX, clientY } = e.touches[0], down = clientY - drag.y, across = clientX - drag.x;
   if (!drag.moving) {
     // Keeps the app behind still when there's nothing in the drawer left to scroll.
-    const atEnd = sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 1;
-    if (drag.outside || (down < 0 && atEnd)) return e.preventDefault();
-    const canDrag = down >= 6 && Math.abs(across) <= down && (drag.onHeader || sheet.scrollTop <= 0);
+    const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+    const sideways = Math.abs(across) > Math.abs(down); // a line of choices
+    if (drag.outside || (down < 0 && atEnd && !sideways)) return e.preventDefault();
+    const canDrag = down >= 6 && Math.abs(across) <= down && (drag.onHeader || box.scrollTop <= 0);
     if (!canDrag) return;
-    if (isPage()) return e.preventDefault();
+    if (drag.page) return e.preventDefault();
     Object.assign(drag, { moving: true, y: clientY - 1, lastY: clientY - 1, lastTime: e.timeStamp - 16 });
   }
   e.preventDefault();
@@ -174,18 +215,21 @@ sheet.addEventListener('touchmove', e => {
   drag.lastY = clientY;
   drag.lastTime = e.timeStamp;
   const pulled = Math.max(0, clientY - drag.y);
-  drag.distance = typed ? 40 * (1 - Math.exp(-pulled / 120)) : pulled;
-  sheet.style.transform = `translateY(${drag.distance}px)`;
+  drag.distance = drag.stays ? 40 * (1 - Math.exp(-pulled / 120)) : pulled;
+  box.style.transform = `translateY(${drag.distance}px)`;
 }, { passive: false });
 
 function release(e) {
   const done = drag;
   drag = null;
   if (!done?.moving) return;
+  const { box } = done;
   const flicked = done.speed > .4 && done.distance > 24 && e.timeStamp - done.lastTime < 80;
-  const farEnough = done.distance > Math.min(160, sheet.offsetHeight / 3);
-  if (e.type === 'touchend' && !typed && (flicked || farEnough)) return close();
-  glide(() => { sheet.style.transform = ''; });
+  const farEnough = done.distance > Math.min(160, box.offsetHeight / 3);
+  if (e.type === 'touchend' && !done.stays && (flicked || farEnough)) {
+    return box === sheet ? close() : box.dispatchEvent(new Event('cancel', { cancelable: true }));
+  }
+  glide(() => { box.style.transform = ''; });
 }
 sheet.addEventListener('touchend', release);
 sheet.addEventListener('touchcancel', release);

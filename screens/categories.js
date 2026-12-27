@@ -5,7 +5,7 @@ import { render } from '../ui/router.js';
 import { splitIcon, splitNames } from '../ui/format.js';
 import { addCategory, byId, mainCats, parentOf, subsOf } from '../ui/lookups.js';
 import { catChip, iconBtn, svg } from '../ui/icons.js';
-import { row, segmented, subHeader, withIcon } from '../ui/parts.js';
+import { openArrow, row, segmented, subHeader, withIcon } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { openForm } from '../ui/form.js';
 
@@ -16,12 +16,18 @@ export function categoriesScreen() {
     ${segmented('catType', TYPES, ui.cats)}
     <div class="card" style="margin-top:14px">${mainCats(ui.cats).map(categoryRow).join('')}</div>`;
 }
+// Tapping a category edits it, and its arrow shows its subcategories. One without any
+// has a plus there instead.
 function categoryRow(c) {
-  const subs = subsOf(c.id).map(s => `<button type="button" data-a="editCategory" data-id="${esc(s.id)}">${withIcon(s)}</button>`);
+  const subs = subsOf(c.id), id = esc(c.id), label = `Add a subcategory to ${esc(c.name)}`;
   const main = row({ action: 'editCategory', id: c.id, chip: catChip(c), title: c.name, amount: '' });
-  const add = `<button type="button" class="icon-btn" data-a="addSub" data-id="${esc(c.id)}" aria-label="Add a subcategory to ${esc(c.name)}" title="Add a subcategory">${svg('plus')}</button>`;
-  return `<div class="cat"><div class="catrow">${main}${add}</div>${subs.length ? `<div class="subs">${subs.join('')}</div>` : ''}</div>`;
+  if (!subs.length) return `<div class="cat"><div class="head">${main}<button type="button" class="arrow" data-a="addSub" data-id="${id}" aria-label="${label}">${svg('plus')}</button></div></div>`;
+  const pills = subs.map(s => `<button type="button" data-a="editCategory" data-id="${esc(s.id)}">${withIcon(s)}</button>`).join('');
+  return `<div class="cat"><div class="head">${main}${openArrow(c, ui.openSubs.includes(c.id))}</div>
+    <div class="fold"><div><div class="subs">${pills}<button type="button" data-a="addSub" data-id="${id}" aria-label="${label}">+ New</button></div></div></div></div>`;
 }
+// Shows what was just added.
+const openSubs = c => { ui.openSubs = [...new Set([...ui.openSubs, c.id])]; };
 
 // Adds each name in "🏓 Pickleball, Tennis" under a category.
 function addSubs(parent, text, icon = '') {
@@ -37,7 +43,10 @@ function subcategoryForm(parent) {
       { key: 'icon', type: 'icon', optional: true },
     ],
     check: v => (!splitNames(v.name).length ? { name: 'Enter a name.' } : {}),
-    save: v => commit(() => addSubs(parent, v.name, v.icon), 'Added'),
+    save: v => {
+      openSubs(parent);
+      commit(() => addSubs(parent, v.name, v.icon), 'Added');
+    },
   });
 }
 
@@ -61,11 +70,13 @@ function categoryForm(c) {
       ...(c ? [] : [newSubs]),
       ...(homes.length ? [inside] : []),
     ],
-    danger: canRemove && { label: parent ? 'Remove subcategory' : 'Remove category', run: () => removeCategory(c, subs) },
+    danger: canRemove && { label: parent ? 'Remove subcategory' : 'Remove category', ask: 'Remove?', run: () => removeCategory(c, subs) },
     save: v => commit(() => {
       if (!c) {
         ui.cats = v.type;
-        addSubs(addCategory(v.type, v.name, v.icon), v.subs);
+        const added = addCategory(v.type, v.name, v.icon);
+        openSubs(added);
+        addSubs(added, v.subs);
         return;
       }
       Object.assign(c, { name: v.name, icon: v.icon });

@@ -167,7 +167,14 @@ export function nextOccurrence(r, date, paydays) {
 export const monthlyCost = r => r.amount * ({ weekly: 52 / 12, payday: 2, monthly: 1, yearly: 1 / 12 })[r.freq];
 
 export function recurringTx(r, date, amount = r.amount) {
-  return { id: uid(), type: r.type, date, created: stamp(), amount, accountId: r.accountId, categoryId: r.categoryId, name: r.name, recurringId: r.id, time: '' };
+  // `dueDate` is only kept when it was paid on another day.
+  return { id: uid(), type: r.type, date, created: stamp(), amount, accountId: r.accountId, categoryId: r.categoryId, name: r.name, recurringId: r.id, time: '', ...(date !== r.next && { dueDate: r.next }) };
+}
+// The latest payment, if nothing more is due this month. Something skipped has none.
+export function settledBy(state, r, today) {
+  if (r.next.slice(0, 7) <= today.slice(0, 7)) return null;
+  const counts = t => t.recurringId === r.id && (t.dueDate || t.date).slice(0, 7) >= today.slice(0, 7);
+  return state.tx.filter(counts).sort((a, b) => (a.date < b.date ? 1 : -1))[0] || null;
 }
 
 // ---------- Pay later ----------
@@ -230,6 +237,22 @@ export function needsYou(state, today) {
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
+export const cardBills = (state, today) => state.accounts
+  .filter(a => a.type === 'card' && !a.archived)
+  .map(a => ({ card: a, info: cardInfo(state, a, today) }))
+  .filter(({ info }) => info.remaining > 0)
+  .map(({ card, info }) => ({ kind: 'card', id: card.id, name: card.name, date: info.due, amount: info.remaining }));
+// What Home shows: due by today, and due in the next few days. Things that are
+// charged by themselves are left out.
+export function homeDues(state, today, days = 3) {
+  const cards = cardBills(state, today), end = addDays(today, days);
+  const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return {
+    now: [...needsYou(state, today), ...cards.filter(due => due.date <= today)].sort(byDate),
+    soon: [...upcoming(state, today, end).filter(due => !due.auto), ...cards]
+      .filter(due => due.date > today && due.date <= end).sort(byDate),
+  };
+}
 // Card bills are left out: they show with the account, and they already include
 // any subscription charged to the card.
 export function upcoming(state, today, end) {
@@ -244,7 +267,7 @@ export function upcoming(state, today, end) {
     for (let k = paid; k < p.count; k++) {
       const d = addMonths(p.first, k, p.day);
       if (d > end) break;
-      out.push({ kind: 'plan', id: p.id, name: planName(p), date: d, amount: p.amount, n: k + 1, of: p.count });
+      out.push({ kind: 'plan', id: p.id, name: planName(p), date: d, amount: p.amount, n: k + 1, of: p.count, auto: p.auto });
     }
   }
   for (const d of state.debts) {

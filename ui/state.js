@@ -12,10 +12,18 @@ export const setToday = date => { today = date; };
 
 export const ui = {
   tab: 'home',
+  id: '', // which account's page is open, and where to go back to
+  from: 'accounts',
+  fromY: 0,
+  scrolled: {}, // how far down each tab was
+  summaryY: 0, // how far down the Spending summary was
+  listFrom: '', // what opened the list of transactions, to go back to
   anchor: today, // a day in the month shown in Spending
   view: 'summary', // Spending: summary or all transactions
+  openCats: [], // Spending: categories showing their subcategories
   bills: 'due', // which part of Bills is open
   cats: 'expense', // Categories: spending or income
+  openSubs: [], // Categories: the ones showing their subcategories
   f: {}, // transaction filters: when, cat, acc, type
   filters: false, // whether the filter list is open
   search: '',

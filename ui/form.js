@@ -9,28 +9,34 @@
 //   refresh    (typed) => …             runs after every change
 //   check      (values) => ({ key: 'What is wrong' })
 //   save       (values) => …            runs once everything is fine
-//   danger     { label, run }           the red button at the bottom
+//   danger     { label, ask, run }      the trash can. It asks first: 'Delete?', or `ask`
 // })
 //
 // A field is { key, label, type } and optionally:
 //   showIf       (typed) => boolean
 //   optional     may be left blank
 //   options      [[value, label, icon], …] for seg, pills, and select
+//   more         pills: { label, options } for a second line of the same choice
 //   hint, placeholder, hideLabel, maxLength
 //   required     money: must be more than 0
 //   zeroOk       money: must be filled in, but 0 is fine
 //   negativeOk   money: may be below 0
-//   big          money: the large centered amount
+//   big          money: the large amount
+//   small        icon: just the icon, for an 'entry' group
+//   drawer       category: chosen in a drawer of its own, opened by an 'entry' group's circle
+//   words        date, time: plain words that open the phone's own picker
 //   min, max     whole, decimal: the allowed range. date: the latest day
-// Two fields in a list of their own sit side by side.
+// Two fields in a list of their own sit side by side. For other groups, use
+// { group: 'entry' or 'when', fields }: a card with an icon, or date and time.
 import * as L from '../logic.js';
 import { $, esc, sheet } from './dom.js';
-import { money, toInput } from './format.js';
+import { groupDigits, money, timeText, toInput, weekday } from './format.js';
+import { today } from './state.js';
 import { glide, smooth } from './motion.js';
 import { accName } from './lookups.js';
-import { accChip } from './icons.js';
-import { close, show } from './sheet.js';
-import { addPendingCategories, categoryField, refreshSubcategories } from './category-field.js';
+import { accChip, svg } from './icons.js';
+import { askFirst, close, show } from './sheet.js';
+import { addPendingCategories, categoryField, categoryDrawer, refreshSubcategories } from './category-field.js';
 import { iconField, refreshIcon } from './icon-field.js';
 
 export let form = null;
@@ -40,12 +46,11 @@ export const fieldBox = key => sheet.querySelector(`[data-f="${key}"]`);
 
 // ---------- Options for account fields ----------
 export const accountOptions = list => list.map(a => [a.id, accName(a), accChip(a)]);
-// Accounts are pills everywhere, unless there are too many to show at once.
-export const accountFieldType = list => (list.length > 6 ? 'select' : 'pills');
 
 // ---------- Drawing ----------
 const INPUT_TYPE = {
-  text: f => `type="text" maxlength="${f.maxLength || 80}"`,
+  // Autocorrect would change names like "mcdo" and "utang".
+  text: f => `type="text" maxlength="${f.maxLength || 80}" autocorrect="off" spellcheck="false" enterkeyhint="${f.key === 'name' ? 'next' : 'done'}"`,
   money: () => 'type="text" inputmode="decimal"',
   decimal: () => 'type="text" inputmode="decimal"',
   whole: () => 'type="text" inputmode="numeric"',
@@ -57,7 +62,9 @@ const labelClass = f => (f.hideLabel ? 'vh' : '');
 
 function choices(f, value) {
   const choice = ([id, label, icon]) => `<label><input type="radio" name="${f.key}" value="${esc(id)}" ${isChosen(value, id) ? 'checked' : ''}>${icon || ''}${esc(label)}</label>`;
-  return `<fieldset class="field pick" data-f="${f.key}"><legend class="${labelClass(f)}">${f.label}</legend><div class="${f.type}">${f.options.map(choice).join('')}</div>${footer(f)}</fieldset>`;
+  const line = options => `<div class="${f.type}">${options.map(choice).join('')}</div>`;
+  const more = f.more ? `<p class="more">${f.more.label}</p>${line(f.more.options)}` : '';
+  return `<fieldset class="field pick" data-f="${f.key}"><legend class="${labelClass(f)}">${f.label}</legend>${line(f.options)}${more}${footer(f)}</fieldset>`;
 }
 function checklist(f) {
   const line = o => `<label class="row check">${o.chip}<span class="grow"><span class="t">${esc(o.title)}</span><span class="s">${esc(o.note)}</span></span><span class="amt num">${money(o.amount)}</span><input type="checkbox" name="${f.key}:${esc(o.id)}" checked></label>`;
@@ -68,9 +75,17 @@ function dropdown(f, value) {
   return `<select id="f-${f.key}" name="${f.key}">${f.options.map(option).join('')}</select>`;
 }
 function textInput(f, value) {
-  const text = f.type === 'money' ? toInput(value) : value;
+  const text = f.type === 'money' ? groupDigits(toInput(value)) : value;
   const placeholder = f.placeholder ?? (f.type === 'money' ? '0.00' : '');
   return `<input id="f-${f.key}" name="${f.key}" value="${esc(text)}" placeholder="${esc(placeholder)}" autocomplete="off" aria-describedby="f-${f.key}-e" ${INPUT_TYPE[f.type](f)}>`;
+}
+// The phone's own date or time picker, see-through, on top of plain words like "Today".
+function picker(f, value) {
+  return `<div class="field" data-f="${f.key}"><label class="picker">${f.type === 'date' ? `<i class="chip">${svg('bills')}</i>` : ''}<span></span>${textInput(f, value).replace('<input', `<input aria-label="${f.label}"`)}</label>${footer(f)}</div>`;
+}
+function pickerText(f, value) {
+  if (f.type === 'time') return value ? timeText(value) : 'Time';
+  return !value ? f.label : value === today ? 'Today' : value === L.addDays(today, -1) ? 'Yesterday' : weekday(value);
 }
 const footer = f => `${f.hint ? `<p class="hint">${f.hint}</p>` : ''}<p class="err" id="f-${f.key}-e" role="alert"></p>`;
 
@@ -81,20 +96,32 @@ function drawField(f, value) {
     case 'checks': return checklist(f);
     case 'category': return categoryField(f, value ?? '');
     case 'icon': return iconField(f, value ?? '');
+    case 'switch': return `<div class="field" data-f="${f.key}"><label class="card row"><span class="grow"><span class="t">${f.label}</span></span><input type="checkbox" role="switch" id="f-${f.key}" name="${f.key}" value="yes" ${value === 'yes' ? 'checked' : ''}><span class="switch"></span></label></div>`;
     case 'html': return `<div class="field" data-f="${f.key}">${f.html}</div>`;
   }
+  if (f.words) return picker(f, value ?? '');
   const input = f.type === 'select' ? dropdown(f, value ?? '') : textInput(f, value);
   const control = f.big ? `<div><label class="money-box"><span aria-hidden="true">₱</span>${input}</label></div>` : input;
   return `<div class="field" data-f="${f.key}"><label for="f-${f.key}" class="${labelClass(f)}">${f.label}</label>${control}${footer(f)}</div>`;
 }
 
+const flat = f => (Array.isArray(f) ? f : f.fields || []).flatMap(flat).concat(Array.isArray(f) || f.fields ? [] : f);
+// Draws a field, or a group with everything in it.
+function draw(f) {
+  if (f.drawer) return '';
+  if (Array.isArray(f)) return `<div class="two">${f.map(draw).join('')}</div>`;
+  if (!f.fields) return drawField(f, form.values[f.key]);
+  if (f.group !== 'entry') return `<div class="${f.group}">${f.fields.map(draw).join('')}</div>`;
+  const [first, ...rest] = f.fields, hasIcon = first.type === 'icon';
+  const icon = hasIcon ? draw(first) : '<button type="button" id="entry-icon" data-a="openCategories"></button>';
+  return `<div class="card entry">${icon}<div>${(hasIcon ? rest : f.fields).map(draw).join('')}</div></div>`;
+}
+
 export function openForm(description) {
   form = description;
-  form.flatFields = form.fields.flat();
-  const draw = f => drawField(f, form.values[f.key]);
-  const body = form.fields.map(f => (Array.isArray(f) ? `<div class="two">${f.map(draw).join('')}</div>` : draw(f))).join('');
-  const danger = form.danger ? `<button type="button" class="btn danger wide" data-a="danger">${form.danger.label}</button>` : '';
-  show(form.title, body + danger, { save: 'Save', page: form.page });
+  form.flatFields = form.fields.flatMap(flat);
+  const body = form.fields.map(draw).join(''), inDrawer = form.flatFields.filter(f => f.drawer);
+  show(form.title, body + (inDrawer.length ? categoryDrawer(inDrawer) : ''), { save: 'Save', remove: form.danger?.label, page: form.page });
   refreshForm();
   if (form.focus) $('#f-' + form.focus)?.focus();
 }
@@ -102,16 +129,36 @@ export function openForm(description) {
 // Shows, hides, and updates fields to match what's typed in.
 export function refreshForm() {
   const typed = typedValues();
-  for (const f of form.flatFields) if (f.showIf) fieldBox(f.key).hidden = !f.showIf(typed);
-  for (const f of form.flatFields) if (f.type === 'category') refreshSubcategories(f);
+  for (const f of form.flatFields) {
+    const box = fieldBox(f.key), shown = !f.showIf || f.showIf(typed);
+    box.hidden = !shown;
+    if (f.type === 'category') refreshSubcategories(f);
+    if (f.words) box.querySelector('.picker span').textContent = pickerText(f, typed[f.key]);
+    // The first time a line of choices shows, the chosen one is brought into view.
+    if (shown && !box.dataset.seen) {
+      box.dataset.seen = 1;
+      box.querySelectorAll('.pills, .cats').forEach(showChosen);
+    }
+  }
   for (const input of sheet.querySelectorAll('.money-box input')) input.style.width = `${textWidth(input.value)}ch`;
   refreshIcon();
-  form.refresh?.(typed);
+  form.refresh?.(typedValues()); // again, because the subcategories may have just been filled in
 }
-// The big amount is as wide as its digits, so it stays centered next to the peso sign.
+export function showChosen(line) {
+  const chosen = line.querySelector(':checked')?.closest('label');
+  if (!chosen) return;
+  const left = chosen.offsetLeft - line.offsetLeft;
+  if (left < line.scrollLeft || left + chosen.offsetWidth > line.scrollLeft + line.clientWidth) line.scrollLeft = left - (line.clientWidth - chosen.offsetWidth) / 2;
+}
+// The big amount is as wide as its digits, so it stays next to the peso sign.
 function textWidth(text) {
   const width = [...text].reduce((total, c) => total + (/[.,]/.test(c) ? .5 : 1), 0);
   return Math.max(1, width) + .1;
+}
+
+// The trash can.
+export function remove() {
+  if (askFirst($('.sheet-top [data-a=danger]'), form.danger.ask || 'Delete?')) form.danger.run();
 }
 
 // ---------- Checking ----------
@@ -124,7 +171,7 @@ const READERS = {
   money(f, text) {
     const value = text === '' ? null : L.parseMoney(text);
     let error = '';
-    if (text !== '' && value === null) error = 'Use numbers only, like 1250.50.';
+    if (text !== '' && value === null) error = 'Use numbers only, like 1,250.50.';
     else if (value < 0 && !f.negativeOk) error = "This can't be negative.";
     else if (Math.abs(value) > 1e13) error = 'That amount is too large.';
     else if (f.required && !value) error = 'Enter an amount.';
@@ -140,6 +187,7 @@ const READERS = {
     return { value: text || null, error };
   },
   text: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Enter a name.' }),
+  category: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Choose a category.' }),
   choice: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Choose one.' }),
 };
 function readNumber(f, text, pattern) {
@@ -175,19 +223,40 @@ function showErrors(errors) {
   }
   const first = form.flatFields.find(f => errors[f.key]);
   if (!first) return;
-  const box = fieldBox(first.key);
+  const box = first.drawer ? $('.entry') : fieldBox(first.key);
   box.scrollIntoView({ block: 'center' });
-  box.querySelector('input,select')?.focus({ preventScroll: true });
+  if (!first.drawer) box.querySelector('input,select')?.focus({ preventScroll: true });
+}
+
+// A message goes away as soon as you start fixing what it's about.
+export function clearError(key) {
+  const message = $(`#f-${key}-e`);
+  if (!message?.textContent) return;
+  message.textContent = '';
+  $('#f-' + key)?.removeAttribute('aria-invalid');
 }
 
 // ---------- Typing and choosing ----------
+// Adds the commas in an amount, and keeps the cursor after the same digit.
+function addCommas(input) {
+  const { value, selectionStart } = input, next = groupDigits(value);
+  if (next === value) return;
+  const before = value.slice(0, selectionStart).replace(/,/g, '').length;
+  let at = 0;
+  for (let n = 0; n < before; at++) if (next[at] !== ',') n++;
+  input.value = next;
+  input.setSelectionRange(at, at);
+}
 sheet.addEventListener('submit', e => {
   e.preventDefault();
   glide(submitForm, 260);
 });
 sheet.addEventListener('input', e => {
-  const { name, value, type } = e.target;
+  const { name, type } = e.target;
   if (!form || !name) return;
+  if (form.flatFields.some(f => f.key === name && f.type === 'money')) addCommas(e.target);
+  const { value } = e.target;
+  clearError(name);
   // Only one of a group can be ticked, and tapping it again clears it.
   if (type === 'checkbox') {
     for (const other of sheet.querySelectorAll(`[name="${name}"]`)) if (other !== e.target) other.checked = false;
@@ -195,15 +264,17 @@ sheet.addEventListener('input', e => {
   smooth(() => {
     form.onInput?.(name, value, (key, next) => {
       const input = sheet.querySelector('form').elements[key];
-      if (input) input.value = next;
+      if (input?.type === 'checkbox') input.checked = input.value === next;
+      else if (input) input.value = next;
+      clearError(key);
     });
     refreshForm();
   });
 });
-// Return on a transaction's name goes on to the amount instead of saving.
+// Return on a name goes on to the amount instead of saving.
 sheet.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing || e.target.id !== 'f-name') return;
-  const amount = $('#f-amount');
+  const amount = sheet.querySelector('.entry .field:not([hidden]) .money-box input') || $('#f-amount');
   if (!amount || amount.value) return;
   e.preventDefault();
   amount.focus();

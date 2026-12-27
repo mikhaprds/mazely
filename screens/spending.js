@@ -5,8 +5,8 @@ import { resetFilters, state, today, ui } from '../ui/state.js';
 import { go, render } from '../ui/router.js';
 import { money, monthYear, plural, shortMoney, shortMonth, shortMonthYear, toInput } from '../ui/format.js';
 import { accName, accOf, byId, catOf, newest, parentOf, sum } from '../ui/lookups.js';
-import { catChip, iconBtn, iconOf, iconSrc, svg } from '../ui/icons.js';
-import { byDay, card, empty, section, segmented, track, withIcon } from '../ui/parts.js';
+import { catChip, iconBtn, iconOf, iconSrc, ring, svg } from '../ui/icons.js';
+import { openArrow, byDay, card, empty, section, segmented } from '../ui/parts.js';
 
 export function spendingScreen() {
   const tabs = segmented('view', [['summary', 'Summary'], ['all', 'Transactions']], ui.view);
@@ -16,11 +16,9 @@ export function spendingScreen() {
 // ---------- Summary ----------
 function summary() {
   const month = L.monthPeriod(ui.anchor), totals = L.totals(state, month.start, month.end);
-  const cameIn = totals.income + totals.interest, left = cameIn - totals.spent;
-  const figure = (label, amount, tone) => `<div><span>${label}</span><b${tone == null ? '' : ` class="${tone}"`}>${money(amount)}</b></div>`;
-  const leftOver = totals.income ? figure(left < 0 ? 'Short by' : 'Left over', Math.abs(left), left < 0 ? 'bad' : '') : '';
+  const figure = (label, amount) => `<div><span>${label}</span><b>${money(amount)}</b></div>`;
   return `<div class="period"><button class="icon-btn" data-a="shift" data-id="-1" aria-label="Earlier">${svg('left')}</button><span>${monthYear(month.start)}</span><button class="icon-btn" data-a="shift" data-id="1" aria-label="Later" ${month.end >= today ? 'disabled' : ''}>${svg('right')}</button></div>
-    <div class="card pad">${monthBars(month)}<div class="three num">${figure('Spent', totals.spent)}${figure('Money in', cameIn)}${leftOver}</div></div>
+    <div class="card pad">${monthBars(month)}<div class="two num figures">${figure('Spent', totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
     ${section('By category', totals.spent ? categoryList(totals, month) : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.'), iconBtn('edit', 'categories', '', 'Edit categories'))}`;
 }
 // Six months ending at the current one, or at the chosen one if it's older.
@@ -36,16 +34,23 @@ function monthBars(chosen) {
   const bar = ({ start, spent }) => `<button data-a="pick" data-id="${start}" aria-pressed="${start === chosen.start}" aria-label="${monthYear(start)}: ${money(spent)} spent"><span class="num">${spent ? shortMoney(spent) : ''}</span><i style="height:${spent / most * 100}px"></i><span>${shortMonth(start)}</span></button>`;
   return `<div class="bars">${bars.map(bar).join('')}</div>`;
 }
-// Categories from most to least spent, each with its subcategories. Bars compare
-// each category with the biggest.
+// Categories from most to least spent. Each ring starts where the one above ended, so
+// together they make a full circle. Tapping one shows its
+// transactions. The arrow opens its subcategories.
 function categoryList(totals, month) {
-  const list = L.groupCats(totals.byCat, state.categories), most = list[0].sum;
+  const list = L.groupCats(totals.byCat, state.categories);
+  let start = 0;
   const link = id => `data-a="seeCat" data-id="${esc(id)}" data-start="${month.start}" data-end="${month.end}"`;
-  const subRow = s => `<button ${link(s.id)}><span class="with">${withIcon(catOf(s.id))}</span><span class="num">${money(s.sum)}</span></button>`;
+  const subRow = s => `<button ${link(s.id)}><span class="with">${catChip(catOf(s.id))}<span>${esc(catOf(s.id).name)}</span></span><span class="num">${money(s.sum)}</span></button>`;
   return card(list.map(({ id, sum: spent, own, subs }) => {
     const category = catOf(id);
     const other = own ? `<div><span>Other</span><span class="num">${money(own)}</span></div>` : '';
-    return `<div class="cat"><button class="row" ${link(id)}>${catChip(category)}<span class="grow"><span class="t">${esc(category.name)}</span>${track(spent / most * 100)}</span><span class="amt num">${money(spent)}<small>${Math.round(spent / totals.spent * 100)}%</small></span></button>${subs.length ? `<div class="sublist">${subs.map(subRow).join('')}${other}</div>` : ''}</div>`;
+    const share = spent / totals.spent, percent = share < .01 ? '&lt;1%' : `${Math.round(share * 100)}%`;
+    const icon = ring(catChip(category), share, { start, label: 'of spending' });
+    start += share;
+    const open = ui.openCats.includes(id);
+    const arrow = subs.length ? openArrow(category, open) : '';
+    return `<div class="cat"><div class="head"><button class="row" ${link(id)}>${icon}<span class="grow"><span class="t">${esc(category.name)}</span><span class="s num">${percent}</span></span><span class="amt num">${money(spent)}</span></button>${arrow}</div>${subs.length ? `<div class="fold"><div><div class="sublist">${subs.map(subRow).join('')}${other}</div></div></div>` : ''}</div>`;
   }).join(''));
 }
 
@@ -161,6 +166,8 @@ const refreshList = () => { $('#list').innerHTML = transactionList(); };
 
 // ---------- Actions ----------
 function openTransactions(filters = {}) {
+  ui.listFrom = ui.tab;
+  ui.summaryY = scrollY;
   resetFilters();
   ui.view = 'all';
   ui.f = filters;
@@ -168,9 +175,12 @@ function openTransactions(filters = {}) {
 }
 export const spendingActions = {
   view: d => {
+    const goingBack = d.id === 'summary' && ui.view === 'all' && ui.listFrom === 'spending';
     resetFilters();
+    if (d.id === 'all') ui.listFrom = '';
     ui.view = d.id;
     render();
+    scrollTo(0, goingBack ? ui.summaryY : 0);
   },
   pick: d => {
     ui.anchor = d.id;
@@ -182,6 +192,13 @@ export const spendingActions = {
     render();
   },
   transactions: () => openTransactions(),
+  openCat: d => {
+    // The Categories page has arrows too, and remembers its own.
+    const list = ui.tab === 'categories' ? 'openSubs' : 'openCats', open = !ui[list].includes(d.id);
+    ui[list] = open ? [...ui[list], d.id] : ui[list].filter(id => id !== d.id);
+    // Changed in place, so it can slide open.
+    $(`[data-a=openCat][data-id="${CSS.escape(d.id)}"]`).setAttribute('aria-expanded', open);
+  },
   seeCat: d => openTransactions({ cat: d.id, when: `${d.start}|${d.end}` }),
   filters: () => {
     ui.filters = !ui.filters;

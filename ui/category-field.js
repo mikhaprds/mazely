@@ -1,19 +1,21 @@
-// The category picker: a grid that folds into one row once a category is chosen, with
-// its subcategories below. Tapping a chosen subcategory again clears it.
+// The category picker: two rows of categories to swipe through, and a line with the
+// chosen one's subcategories. Tapping a chosen subcategory again clears it.
+// A field with `drawer` has its picker in a drawer of its own, which the circle beside a
+// transaction's name opens.
 // New ones can be added right here, without losing what's typed in the form.
 import { $, esc, sheet } from './dom.js';
-import { firstSymbol } from './format.js';
-import { smooth } from './motion.js';
+import { firstSymbol, isEmoji, lastSymbol } from './format.js';
 import { forgetUndo, persist } from './state.js';
 import { addCategory, byId, mainCats, parentOf, subsOf } from './lookups.js';
-import { catChip, svg } from './icons.js';
+import { catChip, emojiFor, svg } from './icons.js';
+import { closeOver, openOver } from './over-form.js';
 import { withIcon } from './parts.js';
-import { fieldBox, form, refreshForm, typedValues } from './form.js';
+import { clearError, fieldBox, form, refreshForm, typedValues } from './form.js';
 
 // The small "new category" row: an emoji, a name, and Add.
 function adder(id, key, isSub) {
   const label = isSub ? 'Subcategory name' : 'Category name';
-  return `<div class="adder" id="${id}" hidden><input class="em" placeholder="🙂" aria-label="Emoji, optional" autocomplete="off"><input class="nm" maxlength="40" placeholder="${label}" aria-label="${label}" autocomplete="off"><button type="button" class="btn sm" data-a="saveCat" data-k="${key}" data-sub="${isSub ? 1 : ''}">Add</button></div>`;
+  return `<div class="adder" id="${id}" hidden><input class="em" placeholder="🙂" aria-label="Emoji, optional" autocomplete="off"><input class="nm" maxlength="40" placeholder="${label}" aria-label="${label}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" class="btn sm" data-a="saveCat" data-k="${key}" data-sub="${isSub ? 1 : ''}">Add</button></div>`;
 }
 
 export function categoryField(f, value) {
@@ -21,31 +23,62 @@ export function categoryField(f, value) {
   const list = mainCats(f.kind);
   if (main?.archived) list.push(main);
   const choice = c => `<label><input type="radio" name="${f.key}" value="${esc(c.id)}" ${c === main ? 'checked' : ''}>${catChip(c)}<span>${esc(c.name)}</span></label>`;
-  return `<fieldset class="field pick" data-f="${f.key}"><legend>Category</legend><div class="card">
-    <div class="cat-grid" ${main ? 'hidden' : ''}><div class="cats">${list.map(choice).join('')}<button type="button" data-a="openAdder" data-id="add-${f.key}"><span class="chip">${svg('plus')}</span><span>New</span></button></div>${adder('add-' + f.key, f.key)}</div>
-    <div class="cat-now" ${main ? '' : 'hidden'}></div></div><p class="err" id="f-${f.key}-e" role="alert"></p></fieldset>`;
+  const layout = f.drawer ? 'grid' : list.length > 4 ? '' : 'one', error = f.drawer ? '' : errorLine(f);
+  return `<fieldset class="field pick" data-f="${f.key}"><legend class="${f.drawer ? 'vh' : ''}">Category</legend><div class="card">
+    <div class="cats ${layout}">${list.map(choice).join('')}<button type="button" data-a="openAdder" data-id="add-${f.key}"><span class="chip">${svg('plus')}</span><span>New</span></button></div>${adder('add-' + f.key, f.key)}
+    <div class="cat-subs" hidden></div></div>${error}</fieldset>`;
 }
+const errorLine = f => `<p class="err" id="f-${f.key}-e" role="alert"></p>`;
 
-// Fills in the folded row and the subcategories of the category that's chosen.
+// ---------- In a drawer of its own ----------
+export const categoryDrawer = fields => `<dialog id="cat-drawer" aria-labelledby="cat-title">
+  <div class="sheet-top"><span></span><h2 id="cat-title" tabindex="-1" autofocus>Category</h2><button type="button" class="btn sm" data-a="doneCategories">Done</button></div>
+  <div class="body">${fields.map(f => categoryField(f, form.values[f.key] ?? '')).join('')}</div></dialog>`;
+// The line in the form that says what's chosen, and what's wrong.
+export const categoryLine = fields => `<button type="button" class="picker" data-a="openCategories"><span id="cat-name"></span></button>${fields.map(errorLine).join('')}`;
+export function refreshCategoryLine(category) {
+  $('#cat-name').textContent = category?.name || 'Category';
+  $('#entry-icon').setAttribute('aria-label', category ? `Category: ${category.name}` : 'Choose a category');
+}
+function closeCategories() {
+  // Something typed for a new category but not added is dropped.
+  for (const box of sheet.querySelectorAll('#cat-drawer .adder')) {
+    box.hidden = true;
+    box.querySelectorAll('input').forEach(input => { input.value = ''; });
+  }
+  closeOver($('#cat-drawer'));
+}
+// A tap on the dimmed area above it closes it, unless a new category is being typed.
+sheet.addEventListener('click', e => {
+  const typing = [...sheet.querySelectorAll('.adder:not([hidden]) .nm')].some(input => input.value);
+  if (e.target.id === 'cat-drawer' && !typing) closeCategories();
+});
+// Choosing goes back to the form, unless there are subcategories to choose from first.
+sheet.addEventListener('click', e => {
+  const input = e.target;
+  if (!input.matches('#cat-drawer .pick input[type=radio], #cat-drawer .pick input[type=checkbox]')) return;
+  const subs = input.closest('fieldset').querySelector('.cat-subs');
+  const again = subs.dataset.top === input.value;
+  setTimeout(() => {
+    const done = input.type === 'checkbox' ? input.checked : again || !subsOf(input.value).length;
+    if (done) closeCategories();
+    else subs.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, 120);
+});
+
+// Fills in the subcategories of the category that's chosen.
 export function refreshSubcategories(f) {
-  const box = fieldBox(f.key).querySelector('.cat-now'), main = byId('categories', typedValues()[f.key]);
+  const box = fieldBox(f.key).querySelector('.cat-subs'), main = byId('categories', typedValues()[f.key]);
   if (!main || box.dataset.top === main.id) return;
   box.dataset.top = main.id;
+  box.hidden = false;
   const value = form.values[f.key], current = byId('categories', value), subs = subsOf(main.id);
   if (current?.archived && current.parentId === main.id) subs.push(current);
   const choice = c => `<label><input type="checkbox" name="${f.key}Sub" value="${esc(c.id)}" ${c.id === value ? 'checked' : ''}>${withIcon(c)}</label>`;
-  box.innerHTML = `<button type="button" class="row" data-a="openCats" data-id="${f.key}" aria-label="Category: ${esc(main.name)}. Change">${catChip(main)}<span class="grow"><span class="t">${esc(main.name)}</span></span>${svg('down')}</button>
-    <div class="cat-subs"><div class="pills" role="group" aria-label="${esc(main.name)} subcategory, optional">${subs.map(choice).join('')}<button type="button" data-a="openAdder" data-id="addsub-${f.key}">+ ${subs.length ? 'New' : 'Add subcategory'}</button></div>${adder('addsub-' + f.key, f.key, true)}</div>`;
+  const title = f.drawer ? `<h3>${esc(main.name)}</h3>` : '';
+  box.innerHTML = `${title}<div class="pills" role="group" aria-label="${esc(main.name)} subcategory, optional">${subs.map(choice).join('')}<button type="button" data-a="openAdder" data-id="addsub-${f.key}">+ ${subs.length ? 'New' : 'Add subcategory'}</button></div>${adder('addsub-' + f.key, f.key, true)}`;
 }
 
-// Switches between the full grid and the folded row.
-function openGrid(key, open) {
-  const box = fieldBox(key), grid = box.querySelector('.cat-grid'), row = box.querySelector('.cat-now');
-  grid.hidden = !open;
-  row.hidden = open;
-  const target = open ? grid.querySelector('.cats :checked') : row.querySelector('button');
-  target?.focus({ preventScroll: true });
-}
 function openAdder(id) {
   const box = $('#' + id);
   box.hidden = !box.hidden;
@@ -55,10 +88,16 @@ function saveNew(key, isSub) {
   const box = $((isSub ? '#addsub-' : '#add-') + key), nameInput = box.querySelector('.nm'), name = nameInput.value.trim();
   if (!name) return nameInput.focus();
   const f = form.flatFields.find(x => x.key === key), icon = firstSymbol(box.querySelector('.em').value);
-  form.values[key] = addCategory(f.kind, name, icon, isSub && typedValues()[key]).id;
+  const { id } = addCategory(f.kind, name, icon, isSub && typedValues()[key]);
   forgetUndo();
   persist();
-  fieldBox(key).outerHTML = categoryField(f, form.values[key]);
+  chooseCategory(key, id);
+}
+// Picks a category or subcategory for the field.
+export function chooseCategory(key, id) {
+  form.values[key] = id;
+  fieldBox(key).outerHTML = categoryField(form.flatFields.find(f => f.key === key), id);
+  clearError(key);
   refreshForm();
 }
 // A new category that was typed but not added yet still counts when the form is saved.
@@ -71,17 +110,34 @@ export function addPendingCategories() {
 }
 
 export const categoryActions = {
-  openCats: d => openGrid(d.id, true),
   openAdder: d => openAdder(d.id),
-  saveCat: d => saveNew(d.k, d.sub),
+  saveCat: d => {
+    saveNew(d.k, d.sub);
+    if (sheet.querySelector('.adder:not([hidden])')) return; // it still needs a name
+    if ($('#cat-drawer')?.open) return closeCategories();
+    const amount = $('#f-amount');
+    if (amount && !amount.value) amount.focus();
+  },
+  openCategories: () => openOver($('#cat-drawer'), closeCategories),
+  doneCategories: () => {
+    addPendingCategories();
+    closeCategories();
+  },
 };
-// Fold the grid after a tap. The tap reaches the label first, then picks the category.
-sheet.addEventListener('click', e => {
-  const label = e.target.tagName !== 'INPUT' && e.target.closest('.cats label');
-  if (!label) return;
-  setTimeout(() => {
-    if (label.isConnected) smooth(() => openGrid(label.closest('[data-f]').dataset.f, false));
-  });
+// The emoji follows the name until you pick one. Picking one moves on to the name.
+sheet.addEventListener('input', e => {
+  const box = e.target.closest('.adder');
+  if (!box || e.isComposing) return;
+  const icon = box.querySelector('.em'), name = box.querySelector('.nm');
+  if (e.target === name) {
+    const guess = emojiFor(name.value);
+    icon.placeholder = guess || '🙂';
+    icon.classList.toggle('guess', !!guess);
+    return;
+  }
+  const symbol = lastSymbol(icon.value);
+  icon.value = isEmoji(symbol) ? symbol : '';
+  if (icon.value && !name.value) name.focus();
 });
 // Enter in the "new category" row adds it instead of saving the whole form.
 sheet.addEventListener('keydown', e => {

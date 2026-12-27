@@ -1,16 +1,17 @@
 // Pieces of the page used on more than one screen.
 import * as L from '../logic.js';
 import { esc } from './dom.js';
-import { today } from './state.js';
-import { day, money, plural, timeText, weekday, when } from './format.js';
+import { state, today } from './state.js';
+import { day, money, overdue, plural, weekday, when } from './format.js';
 import { accName, accOf, byId, catOf, isCardFee, nameOf, parentOf, splitPlan, sum } from './lookups.js';
-import { accChip, catChip, dueChip, emoji, iconBtn, iconOf, iconSrc } from './icons.js';
+import { accChip, catChip, dueChip, emoji, iconBtn, iconOf, iconSrc, svg } from './icons.js';
 
 // ---------- Basics ----------
 // `note` is plain text, or { html } for badges.
-export function row({ action, id, chip, title, note, amount, small, tone = '' }) {
-  const under = note?.html ? `<span class="s tags-in">${note.html}</span>` : note ? `<span class="s">${esc(note)}</span>` : '';
-  return `<button class="row" data-a="${action}" data-id="${esc(id)}">${chip}<span class="grow"><span class="t">${esc(title)}</span>${under}</span><span class="amt num ${tone}">${amount}${small ? `<small>${esc(small)}</small>` : ''}</span></button>`;
+// `late` makes the note and the amount red; `smallLate`, the amount and what's under it.
+export function row({ action, id, chip, title, note, amount, small, late, smallLate, tone = late || smallLate ? 'bad' : '' }) {
+  const under = note?.html ? `<span class="s tags-in">${note.html}</span>` : note ? `<span class="s ${late ? 'bad' : ''}">${esc(note)}</span>` : '';
+  return `<button class="row" data-a="${action}" data-id="${esc(id)}">${chip}<span class="grow"><span class="t">${esc(title)}</span>${under}</span><span class="amt num ${tone}">${amount}${small ? `<small${smallLate ? ' class="late"' : ''}>${esc(small)}</small>` : ''}</span></button>`;
 }
 export const track = percent => `<span class="track"><i style="width:${Math.max(0, Math.min(100, percent))}%"></i></span>`;
 export const empty = (icon, title, text, button = '') => `<div class="card empty"><div class="e" aria-hidden="true">${icon}</div><h3>${title}</h3><p class="muted">${text}</p>${button}</div>`;
@@ -20,79 +21,89 @@ export const card = content => `<div class="card">${content}</div>`;
 // A switch between a few choices: [[id, label], …]
 export const segmented = (action, choices, current) => `<div class="seg">${choices.map(([id, label]) => `<button data-a="${action}" data-id="${id}" aria-pressed="${current === id}">${label}</button>`).join('')}</div>`;
 // The header of a page that has a back button.
-export const subHeader = (title, backTo, backLabel, extra = '') => `<div class="top sub"><div class="lead-in">${iconBtn('left', 'tab', backTo, 'Back to ' + backLabel)}<h1>${title}</h1></div>${extra ? `<div>${extra}</div>` : ''}</div>`;
+export const subHeader = (title, backTo, backLabel, extra = '', action = 'tab') => `<div class="top sub"><div class="lead-in">${iconBtn('left', action, backTo, 'Back to ' + backLabel)}<h1>${title}</h1></div>${extra ? `<div>${extra}</div>` : ''}</div>`;
+
+// The arrow that opens a category's subcategories.
+export const openArrow = (c, open) => `<button class="arrow" data-a="openCat" data-id="${esc(c.id)}" aria-expanded="${open}" aria-label="${esc(c.name)} subcategories">${svg('down')}</button>`;
 
 // ---------- Badges ----------
 export const withIcon = c => (iconSrc(iconOf(c)) ? `${catChip(c)}<span>${esc(c.name)}</span>` : `<span>${esc(`${iconOf(c)} ${c.name}`)}</span>`);
 const accTag = a => `<span class="tag">${accChip(a)}<span>${esc(accName(a))}</span></span>`;
-// Leaves out the icon when it's already the big one on the row.
-function catTag(c, bigIcon) {
-  if (!c) return '';
-  return `<span class="tag">${iconOf(c) === bigIcon ? `<span>${esc(c.name)}</span>` : withIcon(c)}</span>`;
-}
+
+// A row with a button right before its amount. The second amount is unseen, and keeps the
+// button in place.
+const withButton = (line, button, amount) => `<div class="and-icon">${line}<span class="beside">${button}<span class="amt num" aria-hidden="true">${amount}</span></span></div>`;
 
 // ---------- Transactions ----------
-// `date` adds the date, for lists without day headings. `here` is the account whose
-// page this is on, so its own badge isn't repeated on every row.
-export function txRow(t, { date = false, here } = {}) {
+// Rows stay short: the icon is the main category, a badge has the subcategory, and
+// the time is on the transaction's own page. `date` adds the date, for lists without day headings.
+// `here` is the account whose page this is on, so it isn't repeated on every row.
+// Money lent or borrowed has a button to collect it or pay it back, unless it's `settling`
+// already: that utang is what's open.
+export function txRow(t, { date = false, here, settling = false } = {}) {
   const account = accOf(t.accountId);
   const accountTag = account.id && account.id === here ? '' : accTag(account);
-  const note = (text, tags = accountTag) => {
-    const words = [date && day(t.date), text].filter(Boolean).join(', ');
-    return { html: (words ? `<span>${esc(words)}</span>` : '') + tags };
-  };
-  const base = { action: 'tx', id: t.id, small: t.days > 1 ? '' : timeText(t) };
+  const note = (tags = accountTag) => ({ html: (date ? `<span>${esc(day(t.date))}</span>` : '') + tags });
+  const base = { action: 'tx', id: t.id };
 
   if (t.type === 'expense' || t.type === 'income') {
-    const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t);
-    // Named: the main category is the big icon and the subcategory is the badge.
-    const big = (name && main) || category;
-    const income = t.type === 'income';
+    const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t), income = t.type === 'income';
+    // The subcategory needs no badge when it's already the title.
+    const same = !name || name.trim().toLowerCase() === category.name.toLowerCase();
+    const sub = main && !same ? `<span class="tag">${withIcon(category)}</span>` : '';
     return row({
       ...base,
-      chip: catChip(big),
+      chip: catChip(sub ? main : category),
       title: name || category.name,
-      note: note('', catTag(name ? category : main, iconOf(big)) + accountTag),
+      note: note(sub + accountTag),
       amount: money(income ? t.amount : -t.amount, true),
       tone: income ? 'good' : 'bad',
     });
   }
   if (t.type === 'transfer') {
-    const to = accOf(t.toAccountId), name = nameOf(t);
+    // The arrows say it's a transfer. Lists show both accounts, and an account's own
+    // page only shows the other one.
+    const to = accOf(t.toAccountId);
+    const joined = (before, a) => `<span class="to">${before}${accTag(a)}</span>`;
+    let tags = accTag(account) + joined(svg('right'), to);
+    if (here) tags = t.toAccountId === here ? joined('from', account) : joined('to', to);
     return row({
       ...base,
-      chip: byId('accounts', t.toAccountId) ? accChip(to) : emoji('↔️'),
-      title: name || `${to.type === 'card' ? 'Paid' : 'To'} ${accName(to)}`,
-      note: name
-        ? note('', `${accTag(account)}<span>to</span>${accTag(to)}`)
-        : note(date ? '' : 'From', (date ? '<span>from</span>' : '') + accTag(account)),
+      chip: emoji(svg('swap')),
+      title: nameOf(t) || (to.type === 'card' ? `${to.name} bill` : 'Transfer'),
+      note: note(tags),
       amount: money(t.amount),
     });
   }
   if (t.type === 'debt') {
-    const person = byId('debts', t.debtId)?.person || 'someone', gotMoney = t.sign > 0;
+    const debt = byId('debts', t.debtId), person = debt?.person || 'someone', gotMoney = t.sign > 0;
     const title = t.role === 'start'
       ? (gotMoney ? `Borrowed from ${person}` : `Lent to ${person}`)
       : (gotMoney ? `${person} paid you back` : `Paid back ${person}`);
-    return row({
+    const amount = money(t.sign * t.amount, true);
+    const line = row({
       ...base,
       chip: emoji('🤝'),
       title,
-      note: t.accountId ? note('') : note('No account', ''),
-      amount: money(t.sign * t.amount, true),
+      note: note(t.accountId ? accountTag : '<span>No account</span>'),
+      amount,
       tone: gotMoney ? 'good' : 'bad',
     });
+    const open = t.role === 'start' && !settling && debt && L.debtLeft(state, debt) > 0;
+    if (!open) return line;
+    const button = iconBtn('done', 'payDebt', debt.id, gotMoney ? `Pay back ${person}` : `Collect payment from ${person}`);
+    return withButton(line, button, amount);
   }
   if (t.type === 'adjust') {
     const tone = t.amount > 0 ? 'good' : t.amount < 0 ? 'bad' : '';
-    return row({ ...base, chip: emoji('⚖️'), title: 'Balance corrected', note: note(''), amount: money(t.amount, true), tone });
+    return row({ ...base, chip: emoji('⚖️'), title: 'Balance corrected', note: note(), amount: money(t.amount, true), tone });
   }
   return row({
     action: 'account',
     id: t.accountId,
     chip: emoji('🌱'),
-    title: 'Daily interest',
-    note: note(t.days > 1 ? plural(t.days, 'day') : ''),
+    title: t.days > 1 ? `Interest for ${plural(t.days, 'day')}` : 'Daily interest',
+    note: note(),
     amount: money(t.amount, true),
     tone: 'good',
   });
@@ -109,20 +120,23 @@ export function byDay(list, showTotals) {
 
 // ---------- Things that are due ----------
 export const dueName = due => (due.kind === 'debt' ? `Pay back ${due.name}` : due.name);
-const PAY_ACTION = { recurring: 'confirm', plan: 'payPlan', later: 'payLater', debt: 'payDebt' };
-// Rows with a button to pay or confirm each one.
-export function dueList(list) {
-  const item = due => {
-    const late = due.date < today && !due.income;
-    let button = 'Paid';
-    if (due.income) button = 'Got it';
-    else if (due.kind === 'debt' || due.kind === 'later') button = 'Pay';
-    else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) button = 'Mark charged';
-    return `<div class="row">${dueChip(due)}<span class="grow"><span class="t">${esc(dueName(due))}${due.items > 1 ? `, ${due.items} items` : ''}</span><span class="s ${late ? 'bad' : ''}">${due.income ? 'Expected' : 'Due'} ${when(due.date)}, ${money(due.amount)}</span></span><button class="btn sm soft" data-a="${PAY_ACTION[due.kind]}" data-id="${esc(due.id)}">${button}</button></div>`;
-  };
-  return card(list.map(item).join(''));
+const OPEN_ACTION = { recurring: 'bill', plan: 'plan', later: 'payLater', debt: 'debt', card: 'account' };
+const PAY_ACTION = { recurring: 'confirm', plan: 'payPlan', later: 'payLater', debt: 'payDebt', card: 'payCard' };
+// Rows with a check to mark each one as done, which opens a short form first. Tapping the
+// row itself opens what's due.
+function doneRow(due) {
+  let label = 'Mark as paid';
+  if (due.income) label = 'Mark as received';
+  else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) label = 'Mark as charged';
+  const button = iconBtn('done', PAY_ACTION[due.kind], due.id, `${label}: ${dueName(due)}`);
+  return withButton(dueRow(due, due.income ? `Expected ${when(due.date)}` : `Due ${when(due.date)}`), button, money(due.amount));
 }
-export const dueNow = need => (need.length ? section('Due now', dueList(joinLater(need, true))) : '');
+export const dueNow = need => (need.length ? section('Due now', card(joinLater(need, true).map(doneRow).join(''))) : '');
+// Tapping it opens what's due, where it can be paid. Income is never late.
+export function dueRow(due, note = day(due.date)) {
+  const late = due.date < today && !due.income;
+  return row({ action: OPEN_ACTION[due.kind], id: due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount), late });
+}
 // Installments on the same pay later account are paid together, so they show as
 // one bill: per due date, or all in one if they're due now.
 export function joinLater(list, now) {
@@ -137,7 +151,7 @@ export function joinLater(list, now) {
   return out.map(x => {
     if (!x.dues) return x;
     const [first] = x.dues;
-    if (x.dues.length === 1) return first;
+    if (x.dues.length === 1 && !now) return first;
     return {
       kind: 'later',
       id: (now ? today : first.date) + x.provider,

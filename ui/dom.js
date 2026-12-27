@@ -2,6 +2,7 @@
 export const $ = selector => document.querySelector(selector);
 export const view = $('#view');
 export const sheet = $('#sheet');
+export const iconPage = $('#icon-page');
 
 const toastEl = $('#toast');
 let toastTimer;
@@ -11,6 +12,9 @@ export function toast(message, canUndo) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('on'), canUndo ? 6000 : 3000);
 }
+
+// A tap puts the message away.
+toastEl.addEventListener('click', () => toastEl.classList.remove('on'));
 
 // Anything typed by the user goes through this before it's put on the page.
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

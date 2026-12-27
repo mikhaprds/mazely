@@ -1,33 +1,44 @@
-// Adding or editing an expense, income, or transfer. It has a page of its own.
+// Adding or editing an expense, income, or transfer. It has a page of its own. Money
+// lent, borrowed, collected, or paid back is added here too, and goes to Utang.
 import * as L from '../logic.js';
-import { toast } from '../ui/dom.js';
-import { commit, state, today, ui } from '../ui/state.js';
-import { day, toInput } from '../ui/format.js';
+import { $, sheet, toast } from '../ui/dom.js';
+import { commit, state, today } from '../ui/state.js';
+import { day, groupDigits, money, toInput } from '../ui/format.js';
 import { accounts, accOf, byId, catOf, isAsset, nameOf, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
-import { emoji } from '../ui/icons.js';
+import { catChip, emoji, laterChip, svg } from '../ui/icons.js';
 import { close } from '../ui/sheet.js';
-import { accountFieldType, accountOptions, openForm, typedValues } from '../ui/form.js';
+import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
+import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
+import { accountOptions, form, openForm, showChosen, typedValues } from '../ui/form.js';
 import { accountForm, editCorrection } from './accounts.js';
 import { newPlanDefaults } from './pay-later.js';
-import { debtForm, editDebtPayment } from './utang.js';
+import { addDebt, addPayment, debtForm, editDebtPayment, openDebts, showDebt } from './utang.js';
 
-export const dateAndTime = showIf => [
-  { key: 'date', label: 'Date', type: 'date', max: today, showIf },
-  { key: 'time', label: 'Time (optional)', type: 'time', optional: true, showIf },
-];
+export const dateAndTime = showIf => ({
+  group: 'when',
+  fields: [
+    { key: 'date', label: 'Date', type: 'date', max: today, words: true, showIf },
+    { key: 'time', label: 'Time (optional)', type: 'time', optional: true, words: true, showIf },
+  ],
+});
 export const inFuture = v => (v.date === L.todayStr() && v.time > L.clock() ? { time: "This can't be in the future." } : {});
 
-// Paying with a pay later account adds an item there instead of a transaction. Those
-// accounts sit next to the real ones; the value is "later:" and the name.
-const NEW_LATER = 'later:';
-const isLater = v => !!v.accountId?.startsWith(NEW_LATER);
-const providerIn = v => (v.accountId === NEW_LATER ? v.provider || v.other?.trim() || '' : v.accountId.slice(NEW_LATER.length));
+// A purchase on pay later is added to that account's items instead of the transactions.
+// Those accounts have their own line under "Paid with". The value is "later:" and the name.
+const LATER = 'later:', OTHER = LATER; // no name yet
+const providerIn = v => (v.accountId === OTHER ? v.other?.trim() || '' : v.accountId.slice(LATER.length));
 function payLaterOptions() {
-  const mine = providersInUse();
-  return [
-    ...mine.map(name => [NEW_LATER + name, name, emoji('🛍️')]),
-    [NEW_LATER, mine.length ? 'Other pay later' : 'Pay later', emoji('🧾')],
-  ];
+  const mine = providersInUse(), names = [...mine, ...PROVIDERS.filter(name => !mine.includes(name))];
+  return [...names.map(name => [LATER + name, name, laterChip(name)]), [OTHER, 'Other', emoji('🧾')]];
+}
+
+// What can be logged for utang. You can only collect or pay back what's still open.
+const owedPill = debt => [debt.id, `${debt.person}, ${money(L.debtLeft(state, debt))}`];
+function utangOptions() {
+  const all = [['lent', 'Lent'], ['borrowed', 'Borrowed']];
+  if (openDebts('owed').length) all.push(['collected', 'Collected']);
+  if (openDebts('owe').length) all.push(['repaid', 'Paid back']);
+  return all;
 }
 
 // `tx` is the entry to edit. `cardPayment` is what's filled in when paying a card,
@@ -41,20 +52,25 @@ export function transactionForm(tx, cardPayment) {
   const usable = id => state.accounts.filter(a => !a.archived || a.id === id);
   const all = usable(tx?.accountId), from = all.filter(isAsset), to = usable(tx?.toAccountId);
   const fee = tx && state.tx.find(t => t.feeOf === tx.id);
-  const unused = PROVIDERS.filter(name => !providersInUse().includes(name));
-  const lastUsed = all.find(a => a.id === state.settings.lastAccount) || all[0];
+  // Each type starts with the accounts it used last.
+  const { lastAccount, lastIncome, lastFrom, lastTo } = state.settings;
+  const lastUsed = all.find(a => a.id === lastAccount) || all[0];
+  const paidFrom = from.find(a => a.id === lastFrom) || from[0], others = to.filter(a => a.id !== paidFrom?.id);
 
   const values = {
     kind: 'expense',
     date: today,
     time: L.clock(),
     accountId: lastUsed.id,
-    inAccount: from[0]?.id,
-    fromId: from[0]?.id,
-    toId: to.find(a => a.id !== from[0]?.id)?.id,
+    inAccount: (from.find(a => a.id === lastIncome) || from[0])?.id,
+    fromId: paidFrom?.id,
+    toId: (others.find(a => a.id === lastTo) || others[0])?.id,
     count: 3,
     first: L.addMonths(today, 1),
-    provider: unused[0] || '',
+    utang: 'lent',
+    utangAccount: (from.find(a => a.id === lastAccount) || from[0])?.id,
+    collectFrom: openDebts('owed')[0]?.id,
+    payBackTo: openDebts('owe')[0]?.id,
     ...cardPayment,
   };
   if (tx) {
@@ -76,63 +92,135 @@ export function transactionForm(tx, cardPayment) {
   }
 
   const kindOf = v => v.kind || values.kind;
-  const isExpense = v => kindOf(v) === 'expense', isIncome = v => kindOf(v) === 'income', isTransfer = v => kindOf(v) === 'transfer';
+  const isExpense = v => kindOf(v) === 'expense', isIncome = v => kindOf(v) === 'income', isTransfer = v => kindOf(v) === 'transfer', isUtang = v => kindOf(v) === 'utang';
+  const isLoan = v => isUtang(v) && ['lent', 'borrowed'].includes(v.utang), isUtangKind = kind => v => isUtang(v) && v.utang === kind;
+  // Which one is being collected or paid back.
+  const debtIn = v => isUtang(v) && !isLoan(v) && byId('debts', v.utang === 'collected' ? v.collectFrom : v.payBackTo);
   const canPayLater = !tx && !cardPayment;
-  const onLater = v => isExpense(v) && isLater(v), onNewLater = v => onLater(v) && v.accountId === NEW_LATER;
+  const onLater = v => isExpense(v) && !!v.accountId?.startsWith(LATER);
   const notLater = v => !onLater(v);
   const canTransfer = from.length && state.accounts.length > 1;
-  const kinds = [['expense', 'Expense'], ['income', 'Income'], ...(canTransfer ? [['transfer', 'Transfer']] : [])];
-  const accountField = (key, label, list, showIf, extra = []) => ({
-    key, label, type: accountFieldType(list), options: [...accountOptions(list), ...extra], showIf,
-  });
+  const kinds = [['expense', 'Expense'], ['income', 'Income'], ...(canTransfer ? [['transfer', 'Transfer']] : []), ...(!tx && !cardPayment && from.length ? [['utang', 'Utang']] : [])];
+  // Cards and pay later are paid for later, so they're on a second line together.
+  const cards = from.length ? all.filter(a => !isAsset(a)) : [];
+  const secondLine = [...accountOptions(cards), ...(canPayLater ? payLaterOptions() : [])];
+  const secondLabel = !cards.length ? 'Pay later' : canPayLater ? 'Credit cards and pay later' : 'Credit cards';
+  const accountField = (key, label, list, showIf) => ({ key, label, type: 'pills', options: accountOptions(list), showIf });
   const laterFields = [
-    { key: 'provider', label: 'Which one?', type: 'select', optional: true, options: [...unused.map(x => [x, x]), ['', 'Other']], showIf: onNewLater },
-    { key: 'other', label: 'Its name (optional)', type: 'text', optional: true, placeholder: 'Tita’s store', showIf: v => onNewLater(v) && !v.provider },
+    { key: 'other', label: 'Its name (optional)', type: 'text', optional: true, placeholder: 'Tita’s store', showIf: v => onLater(v) && v.accountId === OTHER },
     [
       { key: 'count', label: 'How many payments', type: 'whole', min: 1, max: 120, showIf: onLater },
       { key: 'each', label: 'Each payment', type: 'money', required: true, showIf: onLater },
     ],
-    { key: 'first', label: 'First due date', type: 'date', showIf: onLater, hint: 'If there is interest, change "Each payment" to the amount your app shows. It counts as spending as you pay it.' },
+    { key: 'first', label: 'First due date', type: 'date', showIf: onLater, hint: 'With interest, change "Each payment" to what your app shows.' },
   ];
 
-  let timeTyped = !!tx, eachTyped = false;
+  const categories = [
+    { key: 'cat', label: 'Category', type: 'category', kind: 'expense', drawer: true, showIf: isExpense },
+    { key: 'catIn', label: 'Category', type: 'category', kind: 'income', drawer: true, showIf: isIncome },
+  ];
+
+  let timeTyped = !!tx, eachTyped = false, filledIn = ''; // the amount left of an utang
   openForm({
-    page: !cardPayment,
+    page: true,
+    isNew: !tx,
     title: cardPayment ? cardPayment.title : tx ? 'Edit transaction' : 'Add transaction',
     values,
     focus: cardPayment ? 'amount' : tx ? null : 'name',
     fields: [
       ...(cardPayment ? [] : [{ key: 'kind', label: 'Type', type: 'seg', options: kinds, hideLabel: true }]),
-      { key: 'name', label: 'Name (optional)', type: 'text', optional: true, placeholder: 'Jollibee, Grab, Shopee…' },
-      { key: 'amount', label: 'Amount in pesos', type: 'money', required: true, big: true, placeholder: '0', hideLabel: true },
-      { key: 'cat', label: 'Category', type: 'category', kind: 'expense', showIf: isExpense },
-      { key: 'catIn', label: 'Category', type: 'category', kind: 'income', showIf: isIncome },
-      accountField('accountId', 'Paid with', all, isExpense, canPayLater ? payLaterOptions() : []),
+      { key: 'utang', label: 'What happened', type: 'pills', options: utangOptions(), hideLabel: true, showIf: isUtang },
+      { key: 'collectFrom', label: 'From', type: 'pills', options: openDebts('owed').map(owedPill), showIf: isUtangKind('collected') },
+      { key: 'payBackTo', label: 'To', type: 'pills', options: openDebts('owe').map(owedPill), showIf: isUtangKind('repaid') },
+      {
+        group: 'entry',
+        fields: [
+          { key: 'name', label: 'Name (optional)', type: 'text', optional: true, placeholder: 'Name', hideLabel: true, showIf: v => !isUtang(v) },
+          { key: 'person', label: 'Person', type: 'text', placeholder: 'Person', hideLabel: true, showIf: isLoan },
+          { key: 'matches', type: 'html', html: matchList },
+          { key: 'amount', label: 'Amount in pesos', type: 'money', required: true, big: true, placeholder: '0', hideLabel: true },
+          { key: 'catLine', type: 'html', html: categoryLine(categories), showIf: v => isExpense(v) || isIncome(v) },
+        ],
+      },
+      dateAndTime(notLater),
+      ...categories,
+      { ...accountField('accountId', 'Paid with', from.length ? from : all, isExpense), more: secondLine.length && { label: secondLabel, options: secondLine } },
       ...(canPayLater ? laterFields : []),
       accountField('inAccount', 'Goes to', all, isIncome),
       accountField('fromId', 'From', from, isTransfer),
       accountField('toId', 'To', to, isTransfer),
+      accountField('utangAccount', 'Account', from, isUtang),
+      { key: 'due', label: 'Due (optional)', type: 'date', optional: true, showIf: isLoan },
       { key: 'fee', label: 'Transfer fee, if any', type: 'money', showIf: isTransfer },
-      dateAndTime(notLater),
-      { key: 'note', label: 'Note (optional)', type: 'text', optional: true, placeholder: 'Anything to remember', showIf: notLater },
+      { key: 'note', label: 'Note (optional)', type: 'text', optional: true, placeholder: 'Note', hideLabel: true, showIf: notLater },
     ],
+    // The icon next to the name is the one the entry will have in lists. Tapping it
+    // chooses the category.
+    refresh(typed) {
+      const v = isIncome(typed) ? [typed.catInSub, typed.catIn] : isExpense(typed) ? [typed.catSub, typed.cat] : [];
+      const category = byId('categories', v[0] || v[1]);
+      const icon = $('#entry-icon');
+      icon.disabled = isTransfer(typed) || isUtang(typed);
+      if (isUtang(typed)) icon.innerHTML = emoji('🤝');
+      else if (isTransfer(typed)) icon.innerHTML = emoji(svg('swap'));
+      else icon.innerHTML = category ? `${catChip(category)}<span class="pen">${svg('pen')}</span>` : `<span class="chip blank">${svg('plus')}</span>`;
+      refreshCategoryLine(category);
+    },
     onInput(key, value, set) {
       if (key === 'time') timeTyped = true;
       if (key === 'date' && !timeTyped) set('time', timeFor(value));
       const typed = typedValues();
+      if (key === 'name') suggest(value, kindOf(typed), typed);
+      if (['kind', 'utang', 'collectFrom', 'payBackTo'].includes(key)) {
+        const debt = debtIn(typed), left = debt ? groupDigits(toInput(L.debtLeft(state, debt))) : '';
+        if (debt || typed.amount === filledIn) set('amount', left);
+        filledIn = left;
+      }
       if (!onLater(typed)) return;
-      if (key === 'accountId' || key === 'provider') set('first', newPlanDefaults(providerIn(typed)).first);
+      if (key === 'accountId') set('first', newPlanDefaults(providerIn(typed)).first);
       // Splits the amount evenly, until a different payment is typed in.
       if (key === 'each') eachTyped = !!value;
       if (eachTyped || key === 'each') return;
       const total = L.parseMoney(typed.amount || ''), count = +typed.count;
-      set('each', total > 0 && count >= 1 ? toInput(Math.round(total / count)) : '');
+      set('each', total > 0 && count >= 1 ? groupDigits(toInput(Math.round(total / count))) : '');
     },
-    check: v => (isTransfer(v) && v.fromId === v.toId ? { toId: 'Choose a different account.' } : inFuture(v)),
+    check(v) {
+      const debt = debtIn(v), left = debt && L.debtLeft(state, debt);
+      if (debt && v.amount > left) return { amount: `Only ${money(left)} is left.` };
+      return isTransfer(v) && v.fromId === v.toId ? { toId: 'Choose a different account.' } : inFuture(v);
+    },
     danger: tx && { label: 'Delete', run: () => deleteTransaction(tx) },
-    save: v => (onLater(v) ? savePayLater(v) : saveTransaction({ ...v, kind: kindOf(v) }, tx)),
+    save(v) {
+      const where = { accountId: v.utangAccount };
+      if (isLoan(v)) return addDebt({ ...v, ...where, dir: v.utang === 'borrowed' ? 'owe' : 'owed' });
+      if (isUtang(v)) return addPayment(debtIn(v), { ...v, ...where });
+      return onLater(v) ? savePayLater(v) : saveTransaction({ ...v, kind: kindOf(v) }, tx);
+    },
   });
 }
+
+// Lists things you've added before and categories that match the name, under its card.
+function suggest(name, kind, typed) {
+  const chosen = kind === 'income' ? typed.catInSub || typed.catIn : typed.catSub || typed.cat;
+  showMatches(kind === 'transfer' ? [] : matches(name, kind, chosen), kind);
+}
+// Choosing one from before also fills in the account it was paid with.
+function useMatch({ id, tx }) {
+  const past = tx && byId('tx', tx), { type } = byId('categories', id), fields = sheet.querySelector('form').elements;
+  fields.kind.value = type;
+  fields.name.value = past ? nameOf(past) : finishedName(fields.name.value, id);
+  if (past && form.isNew) fields[type === 'income' ? 'inAccount' : 'accountId'].value = past.accountId;
+  showMatches([]);
+  chooseCategory(type === 'income' ? 'catIn' : 'cat', id);
+  sheet.querySelectorAll('.pills').forEach(showChosen);
+  if (!$('#f-amount').value) $('#f-amount').focus();
+}
+// The list goes away when you move on, but not when it's the list you tapped.
+sheet.addEventListener('mousedown', e => { if (e.target.closest('#matches')) e.preventDefault(); });
+sheet.addEventListener('focusout', e => {
+  const list = $('#matches');
+  if (list && !list.contains(e.relatedTarget) && (e.target.id === 'f-name' || list.contains(e.target))) list.hidden = true;
+});
 
 function saveTransaction(v, old) {
   const where = {
@@ -143,7 +231,7 @@ function saveTransaction(v, old) {
   const added = {
     expense: () => 'Expense saved',
     income: () => 'Income saved',
-    transfer: () => (accOf(v.toId).type === 'card' ? 'Card payment saved' : 'Transfer saved'),
+    transfer: () => (accOf(v.toId).type === 'card' ? `${accOf(v.toId).name} bill paid` : 'Transfer saved'),
   }[v.kind];
   commit(() => {
     const entry = newTx({ type: v.kind, amount: v.amount, date: v.date, time: v.time, name: v.name || '', note: v.note || '', ...where });
@@ -151,8 +239,8 @@ function saveTransaction(v, old) {
       entry.id = old.id;
       if (old.date === v.date) entry.created = old.created;
       // Stays linked to the bill or plan it came from.
-      if (v.kind === 'expense') {
-        for (const link of ['recurringId', 'planId', 'times', 'feeOf']) if (old[link]) entry[link] = old[link];
+      if (v.kind === old.type) {
+        for (const link of ['recurringId', 'dueDate', 'planId', 'times', 'feeOf']) if (old[link]) entry[link] = old[link];
       }
       removeWithFee(old);
     }
@@ -160,7 +248,10 @@ function saveTransaction(v, old) {
     if (v.fee) {
       state.tx.push(newTx({ type: 'expense', amount: v.fee, date: v.date, time: v.time, accountId: v.fromId, categoryId: 'fees', name: 'Transfer fee', feeOf: entry.id }));
     }
+    // Paying a card isn't a usual transfer, so it isn't remembered.
     if (v.kind === 'expense') state.settings.lastAccount = v.accountId;
+    if (v.kind === 'income') state.settings.lastIncome = v.inAccount;
+    if (v.kind === 'transfer' && accOf(v.toId).type !== 'card') Object.assign(state.settings, { lastFrom: v.fromId, lastTo: v.toId });
   }, old ? 'Changes saved' : added());
 }
 function savePayLater(v) {
@@ -178,10 +269,7 @@ function savePayLater(v) {
     accountId: newPlanDefaults(provider).accountId,
     categoryId: v.cat,
   };
-  ui.tab = 'bills';
-  ui.bills = 'later';
   commit(() => state.plans.push(plan), `Added to ${provider || 'pay later'}. First payment ${day(v.first)}.`);
-  scrollTo(0, 0);
 }
 
 const removeWithFee = tx => { state.tx = state.tx.filter(t => t.id !== tx.id && t.feeOf !== tx.id); };
@@ -204,8 +292,10 @@ export function saveEntry(tx, change) {
 function openTransaction(tx) {
   if (tx.type === 'adjust') return editCorrection(tx);
   if (tx.type !== 'debt') return transactionForm(tx);
-  // The first entry of an utang is the loan itself, so it's edited there.
-  return tx.role === 'start' ? debtForm(byId('debts', tx.debtId)) : editDebtPayment(tx);
+  // The first entry of an utang is the loan itself. From a list it opens that utang, to
+  // mark it paid or collected, and from there it can be edited.
+  if (tx.role !== 'start') return editDebtPayment(tx);
+  return sheet.open ? debtForm(byId('debts', tx.debtId)) : showDebt(byId('debts', tx.debtId));
 }
 function payCard(card) {
   const own = accounts(isAsset);
@@ -215,7 +305,7 @@ function payCard(card) {
   }
   const { remaining, owed } = L.cardInfo(state, card, today);
   transactionForm(null, {
-    title: `Pay ${card.name}`,
+    title: `${card.name} bill`,
     kind: 'transfer',
     amount: remaining || owed,
     fromId: (payFrom(card) || own[0]).id,
@@ -225,5 +315,6 @@ function payCard(card) {
 export const transactionActions = {
   add: () => transactionForm(),
   tx: d => openTransaction(byId('tx', d.id)),
+  useMatch,
   payCard: d => payCard(byId('accounts', d.id)),
 };

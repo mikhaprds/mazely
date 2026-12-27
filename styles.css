@@ -27,18 +27,17 @@
   --accent: #171412;
   --on-accent: #ffffff;
   --accent-soft: #e8e4df;
+  --empty: #b9b1a9;
   --mid: #988b80;
   --picked: #dbd1c7;
   --toast: #171412;
   --lead: #655b53;
   --lead-ink: #ffffff;
   --lead-2: #e9e3dc;
-  --lead-line: #7b7067;
-  --lead-bad: #ffd3ca;
   --good: #2c6b3f;
   --bad: #a8322a;
   --bad-soft: #f6e2df;
-  --r: 20px;
+  --r: 12px;
   font-family: Figtree, "Helvetica Neue", Helvetica, system-ui, -apple-system, sans-serif;
 }
 
@@ -53,12 +52,12 @@
     --accent: #f5f2ef;
     --on-accent: #171412;
     --accent-soft: #332e2a;
+    --empty: #5f5750;
     --mid: #7d7269;
     --picked: #574d46;
     --toast: #3d3733;
     --lead: #4a423c;
     --lead-2: #d6cdc5;
-    --lead-line: #61574f;
     --good: #8ccb9b;
     --bad: #f39c90;
     --bad-soft: #45231f;
@@ -68,6 +67,19 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Holding a finger on these shouldn't select them or offer to save a picture, and a
+   double tap shouldn't zoom. */
+button,
+label,
+img,
+nav,
+.sheet-top {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 
 [hidden] {
@@ -111,6 +123,13 @@ dialog:focus-visible {
   outline: none;
 }
 
+/* iPhones select a button again when a page over it closes. A finger needs no outline. */
+@media (hover: none) and (pointer: coarse) {
+  button:focus-visible {
+    outline: none;
+  }
+}
+
 h1,
 h2,
 h3,
@@ -123,6 +142,11 @@ main {
   margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 110px);
   outline: none;
+}
+
+/* Pages without the bottom bar don't need its space. */
+body:has(#nav[hidden]) main {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 32px);
 }
 
 .num {
@@ -236,11 +260,7 @@ main {
 svg {
   width: 24px;
   height: 24px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentColor;
 }
 
 /* Sections, cards, rows */
@@ -288,7 +308,8 @@ section {
   padding: 16px;
 }
 
-.row .s.bad {
+.row .s.bad,
+.row .amt.bad small.late {
   color: var(--bad);
 }
 
@@ -297,13 +318,14 @@ section {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 12px 14px;
-  min-height: 64px;
+  padding: 6px 16px;
+  min-height: 44px;
   text-align: left;
 }
 
-.row + .row {
-  border-top: 1px solid var(--line);
+/* Rows sit close together, with no lines between them. */
+.card:has(> .row, > .cat, > .and-icon) {
+  padding: 4px 0;
 }
 
 button.row:active {
@@ -325,7 +347,7 @@ button.row:active {
 
 .row .s {
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13px;
   display: block;
   overflow-wrap: anywhere;
 }
@@ -338,6 +360,84 @@ button.row:active {
   margin-top: 3px;
 }
 
+/* A row with a button right before the amount. The button lies on top of the row, next to
+   an unseen copy of the amount, so it's in place whatever the amount's width is. */
+.and-icon {
+  position: relative;
+}
+
+.and-icon .row .amt {
+  margin-left: 34px;
+}
+
+.beside {
+  position: absolute;
+  inset: 0 16px 0 auto;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.beside .icon-btn {
+  pointer-events: auto;
+}
+
+.beside .amt {
+  visibility: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* A green check and "Paid" */
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--good);
+  font-weight: 500;
+}
+
+.done svg {
+  margin-left: -2px;
+  width: 15px;
+  height: 15px;
+}
+
+.settled,
+.center {
+  text-align: center;
+}
+
+.center {
+  margin-bottom: 14px;
+}
+
+.link.stop {
+  display: block;
+  margin: 6px auto -10px;
+  padding-inline: 16px;
+  color: var(--bad);
+}
+
+.body > .btn.wide + .btn.wide {
+  margin-top: 10px;
+}
+
+/* A transfer's arrow, "to", or "from" stays on one line with its account. */
+.tags-in .to {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tags-in .to > svg {
+  width: 13px;
+  height: 13px;
+  margin-left: -2px;
+  flex: none;
+}
+
 .tags-in:empty {
   display: none !important;
 }
@@ -347,12 +447,12 @@ button.row:active {
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 7px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
   background: var(--fill);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -369,13 +469,13 @@ button.row:active {
 .tag .chip {
   width: 15px;
   height: 15px;
-  border-radius: 4px;
+  border-radius: 50%;
   font-size: 11px;
   background: none;
 }
 
 .tag .chip img {
-  border-radius: 4px;
+  border-radius: 50%;
 }
 
 .tag .badge {
@@ -395,27 +495,8 @@ button.row:active {
   color: var(--ink-2);
 }
 
-.row.bill b {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -.01em;
-}
-
-.row.bill .btn {
-  min-width: 84px;
-}
-
-.row.add {
-  min-height: 52px;
-  color: var(--ink-2);
-  font-weight: 500;
-}
-
-.row.add svg {
-  width: 20px;
-  height: 20px;
-  margin: 0 11px;
-  flex: none;
+.row .btn.sm {
+  min-height: 40px;
 }
 
 .row.check {
@@ -431,11 +512,6 @@ button.row:active {
 }
 
 .card > .row:focus-visible,
-.cat-now .row:focus-visible {
-  outline-offset: -3px;
-  border-radius: 16px;
-}
-
 .row .t.wrap {
   white-space: normal;
 }
@@ -470,11 +546,39 @@ button.row:active {
   transform: translateX(20px);
 }
 
+input:checked + .switch {
+  background: var(--accent);
+}
+
+input:checked + .switch::after {
+  transform: translateX(20px);
+}
+
+input:focus-visible + .switch {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .switch,
   .switch::after {
     transition: none;
   }
+}
+
+.row > input[role=switch] {
+  position: absolute;
+  opacity: 0;
+}
+
+.field > label.row {
+  position: relative;
+  margin: 0;
+  font-size: inherit;
+  color: inherit;
+  min-height: 50px;
+  display: flex;
+  padding: 6px 14px;
 }
 
 .row.go > svg {
@@ -489,7 +593,7 @@ button.row:active {
   width: 42px;
   height: 42px;
   flex: none;
-  border-radius: 14px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
   font-size: 21px;
@@ -503,7 +607,7 @@ button.row:active {
 .chip.logo img {
   width: 100%;
   height: 100%;
-  border-radius: 11px;
+  border-radius: 50%;
   display: block;
   box-shadow: 0 0 0 1px rgb(0 0 0 / .1);
 }
@@ -529,16 +633,45 @@ button.row:active {
 .badge svg {
   width: 13px;
   height: 13px;
-  stroke-width: 2.6;
 }
 
-.lead .badge {
-  box-shadow: 0 0 0 2px var(--lead);
+/* Smaller in lists, so rows stay short. */
+.row > .chip,
+.ring > .chip,
+#icon-now .chip {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-size: 16px;
+}
+
+.row > .chip > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--ink-2);
+}
+
+.row > .chip.logo img,
+.ring > .chip.logo img,
+#icon-now .chip.logo img {
+  border-radius: 50%;
+}
+
+.row > .chip .badge,
+#icon-now .badge {
+  width: 16px;
+  height: 16px;
+}
+
+.row > .chip .badge svg,
+#icon-now .badge svg {
+  width: 10px;
+  height: 10px;
 }
 
 .track {
   display: block;
-  height: 8px;
+  height: 6px;
   border-radius: 4px;
   background: var(--fill);
   overflow: hidden;
@@ -577,7 +710,7 @@ button.row:active {
   height: 48px;
   padding: 0 14px;
   border: 1.5px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--r);
   background: var(--card);
   color: var(--ink-2);
 }
@@ -613,7 +746,7 @@ button.row:active {
   gap: 8px;
   height: 48px;
   padding: 0 16px;
-  border-radius: 14px;
+  border-radius: var(--r);
   background: var(--card);
   font-weight: 500;
   font-size: 15px;
@@ -653,7 +786,7 @@ button.row:active {
   text-overflow: ellipsis;
   font-size: 16px;
   color: var(--ink-2);
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d7269' stroke-width='2.5'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") no-repeat right center / 18px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='%237d7269'%3E%3Cpath d='M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E") no-repeat right center / 18px;
   -webkit-appearance: none;
   appearance: none;
 }
@@ -684,7 +817,6 @@ button.row:active {
 .tags svg {
   width: 16px;
   height: 16px;
-  stroke-width: 2.4;
 }
 
 .found {
@@ -701,22 +833,17 @@ button.row:active {
 
 /* Icon picker */
 #icon-open {
-  border-radius: 14px;
+  border-radius: var(--r);
 }
 
-#icon-panel {
-  margin-top: 8px;
+#icon-page[open] {
+  animation: from-right .3s cubic-bezier(.32, .72, 0, 1);
 }
 
-#icon-panel h3 {
-  font-size: 14px;
-  color: var(--ink-2);
-  margin: 16px 0 8px;
-}
-
-#icon-panel .link {
-  margin: 12px 0 -8px;
-  min-height: 44px;
+@keyframes from-right {
+  from {
+    transform: translateX(100%);
+  }
 }
 
 .icons {
@@ -726,71 +853,100 @@ button.row:active {
   justify-items: center;
 }
 
-#icon-panel #icon-emoji {
+#icon-page #icon-emoji {
   background: var(--fill);
-  margin-bottom: 10px;
+  margin-bottom: 14px;
+}
+
+#icon-page h3,
+#cat-drawer h3 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+  margin: 20px 4px 8px;
+}
+
+#icon-page section {
+  margin: 0;
+}
+
+#icon-page .two:has([hidden]) {
+  grid-template-columns: 1fr;
 }
 
 .icons button {
   padding: 3px;
-  border-radius: 16px;
+  border-radius: var(--r);
 }
 
 .icons [aria-pressed=true] {
   box-shadow: 0 0 0 2.5px var(--accent);
 }
 
-/* Accounts lead the Home screen, so they get a solid block of their own. */
+/* What you have leads the Home screen, on a solid block that never grows. */
 .lead {
+  padding: 14px 16px 15px;
+  border-radius: var(--r);
   background: var(--lead);
   color: var(--lead-ink);
-  border-radius: 26px;
-  padding: 18px 0 6px;
-  overflow: hidden;
 }
 
 .lead .sec {
-  margin: 0 16px 6px;
+  margin: 0 0 2px;
 }
 
 .lead h2 {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -.02em;
+  font-size: 16px;
+  font-weight: 600;
 }
 
-.lead .link,
-.lead .row .s {
+.lead .link {
   color: var(--lead-2);
 }
 
-.lead .row {
-  padding: 12px 16px;
-}
-
-.lead .row .amt {
-  font-size: 18px;
-}
-
-.lead .row + .row {
-  border-color: var(--lead-line);
-}
-
-.lead .row:active {
-  background: var(--lead-line);
-}
-
-.lead .bad {
-  color: var(--lead-bad);
+.lead .total {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.025em;
 }
 
 .lead :focus-visible {
   outline-color: var(--lead-ink);
-  outline-offset: -3px;
 }
 
-.lead .chip.logo img {
-  box-shadow: none;
+.lead + .card {
+  margin-top: 8px;
+}
+
+/* A ring around an icon, showing how much is paid. */
+.ring {
+  position: relative;
+  flex: none;
+}
+
+.ring > svg {
+  position: absolute;
+  inset: -5px;
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: var(--fill);
+  stroke-width: 2.5;
+  transform: rotate(-90deg);
+}
+
+.ring .on {
+  stroke: var(--ink);
+  stroke-linecap: round;
+}
+
+.row:has(.ring) {
+  min-height: 54px;
+  gap: 16px;
 }
 
 /* Buttons and controls */
@@ -840,7 +996,7 @@ button.row:active {
 .seg {
   display: flex;
   background: var(--fill);
-  border-radius: 14px;
+  border-radius: var(--r);
   padding: 3px;
 }
 
@@ -850,7 +1006,7 @@ button.row:active {
   min-height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: 9px;
   font-weight: 500;
   font-size: 15px;
   color: var(--ink-2);
@@ -879,9 +1035,24 @@ button.row:active {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: 11px;
+  border-radius: 9px;
   background: var(--card);
   box-shadow: 0 1px 3px rgb(0 0 0 / .12);
+}
+
+/* The names here differ a lot in length, so each tab is as wide as its name needs. */
+.seg [data-a=bills] {
+  flex: 1 1 auto;
+}
+
+/* Otherwise a mouse that moves a little during a click selects the text, and the click is lost. */
+label {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pick label {
+  position: relative; /* keeps the hidden inputs inside */
 }
 
 .pick input[type=radio],
@@ -897,14 +1068,26 @@ button.row:active {
   outline: 3px solid var(--accent);
 }
 
+/* One line of choices that swipes sideways, up to the edges of the screen. */
 .pills {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px;
+  scroll-padding: 0 16px;
+}
+
+.pills::-webkit-scrollbar,
+.cats::-webkit-scrollbar {
+  display: none;
 }
 
 .pills label,
 .pills button {
+  flex: none;
+  white-space: nowrap;
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -918,8 +1101,45 @@ button.row:active {
 
 .cats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+  grid-auto-columns: 77px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 8px 6px;
+}
+
+.cats.one {
+  grid-template-rows: auto;
+}
+
+/* In its own drawer, all of them show at once. */
+.cats.grid {
+  grid-auto-flow: row;
+  grid-template: none / repeat(4, 1fr);
+  gap: 6px 0;
+  padding: 10px 6px;
+  overflow: visible;
+}
+
+#cat-drawer .pills {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+#cat-drawer h3 {
+  margin: 6px 0 10px;
+}
+
+.cats span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cats.one span:last-child {
+  white-space: normal;
 }
 
 .cats label,
@@ -928,9 +1148,10 @@ button.row:active {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 8px 2px;
-  border-radius: 16px;
-  font-size: 12.5px;
+  min-width: 0;
+  padding: 6px 0;
+  border-radius: var(--r);
+  font-size: 12px;
   line-height: 1.2;
   text-align: center;
   cursor: pointer;
@@ -952,13 +1173,13 @@ button.row:active {
 .pills .chip {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: 50%;
   font-size: 15px;
   margin: 0 8px 0 -6px;
 }
 
 .pills .chip img {
-  border-radius: 7px;
+  border-radius: 50%;
 }
 
 .pills .badge {
@@ -988,19 +1209,6 @@ button.row:active {
   height: 20px;
 }
 
-.cat-grid {
-  padding: 10px 4px;
-}
-
-.cat-grid .cats {
-  gap: 6px 0;
-}
-
-.cat-grid .adder {
-  padding: 0 6px 4px;
-}
-
-.cat-now .row > svg,
 #icon-open > svg {
   width: 22px;
   height: 22px;
@@ -1008,12 +1216,19 @@ button.row:active {
   color: var(--ink-2);
 }
 
-#icon-open[aria-expanded=true] > svg {
-  transform: rotate(180deg);
+/* Filled in once there's a category */
+.chip.blank {
+  border: 1.5px dashed var(--mid);
+  background: none;
+}
+
+.field .card > .adder {
+  margin: 0;
+  padding: 0 14px 12px;
 }
 
 .cat-subs {
-  padding: 0 14px 14px;
+  padding: 0 16px 12px;
 }
 
 .adder {
@@ -1023,12 +1238,15 @@ button.row:active {
   margin-top: 10px;
 }
 
-.field .adder input {
+.field .adder .em,
+.field .adder .nm {
+  min-height: 44px;
+  border-radius: 22px;
   background: var(--fill);
 }
 
 .field .adder .em {
-  width: 58px;
+  width: 44px;
   flex: none;
   text-align: center;
   padding: 0;
@@ -1037,36 +1255,113 @@ button.row:active {
 .field .adder .nm {
   flex: 1;
   min-width: 0;
-  width: auto;
+  padding: 0 16px;
+  font-size: 16px;
+}
+
+.adder ::placeholder {
+  color: var(--mid);
+}
+
+/* Faded, so it looks like a hint and not an emoji you picked */
+.adder .em::placeholder {
+  opacity: .4;
+}
+
+/* The one it will get from its name */
+.adder .em.guess::placeholder {
+  opacity: 1;
+}
+
+.adder .em:focus::placeholder {
+  opacity: 0;
 }
 
 /* Subcategories under their category */
-.cat + .cat {
-  border-top: 1px solid var(--line);
+/* While a mouse drags a page or a line of choices */
+.dragging,
+.dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.catrow {
-  display: flex;
-  align-items: center;
-  padding-right: 6px;
+/* Slides open under its category. */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows .24s var(--ease), visibility .24s;
 }
 
-.catrow .row {
-  flex: 1;
-  min-width: 0;
+.fold > div {
+  overflow: hidden;
 }
 
-.catrow .icon-btn {
-  flex: none;
+.head:has([aria-expanded=true]) + .fold {
+  grid-template-rows: 1fr;
+  visibility: visible;
 }
 
-.catrow .icon-btn svg {
+/* A category's row, then the arrow. Rows without one leave its space free, so the
+   amounts line up. */
+.cat .head {
+  position: relative;
+}
+
+.cat .row {
+  padding-right: 48px;
+}
+
+.arrow {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--ink-2);
+}
+
+.arrow svg {
   width: 20px;
   height: 20px;
+  transition: transform .26s var(--ease);
+}
+
+.arrow[aria-expanded=true] svg {
+  transform: rotate(180deg);
 }
 
 .sublist {
-  margin: 0 14px 8px 68px;
+  margin: 0 48px 6px 62px;
+}
+
+/* A thin line from the category's ring to each subcategory. */
+.sublist > * {
+  position: relative;
+}
+
+.sublist > *::before {
+  content: '';
+  position: absolute;
+  left: -31px;
+  top: 0;
+  width: 21px;
+  height: 50%;
+  border: solid var(--line);
+  border-width: 0 0 1.5px 1.5px;
+  border-bottom-left-radius: 8px;
+}
+
+.sublist > :not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: -31px;
+  top: 0;
+  height: 100%;
+  border-left: 1.5px solid var(--line);
 }
 
 .sublist > * {
@@ -1075,14 +1370,10 @@ button.row:active {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 44px;
+  min-height: 36px;
   font-size: 15px;
   color: var(--ink-2);
   text-align: left;
-}
-
-.sublist > * + * {
-  border-top: 1px solid var(--line);
 }
 
 .with {
@@ -1096,13 +1387,14 @@ button.row:active {
 .subs .chip {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: 50%;
   margin-right: 8px;
+  font-size: 13px;
 }
 
 .with .chip img,
 .subs .chip img {
-  border-radius: 7px;
+  border-radius: 50%;
 }
 
 .subs button {
@@ -1156,15 +1448,17 @@ nav button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   height: 100%;
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-2);
 }
 
+/* The active tab has a solid icon in the logo's two tones. */
 nav [aria-current] {
-  color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 nav .add {
@@ -1172,7 +1466,7 @@ nav .add {
   width: 56px;
   justify-self: center;
   margin-top: -22px;
-  border-radius: 20px;
+  border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: 0 4px 14px rgb(0 0 0 / .28);
@@ -1181,7 +1475,6 @@ nav .add {
 nav .add svg {
   width: 28px;
   height: 28px;
-  stroke-width: 2.6;
 }
 
 /* Drawer, and the full page that uses the same dialog */
@@ -1194,12 +1487,20 @@ dialog {
   max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
   background: var(--bg);
   color: var(--ink);
-  border-radius: 26px 26px 0 0;
+  border-radius: 16px 16px 0 0;
   overscroll-behavior: contain;
 }
 
-dialog::backdrop {
+dialog::backdrop,
+.leaving::before {
   background: rgb(0 0 0 / .55);
+}
+
+/* On the Home Screen this can't reach the strip behind an iPhone's clock, and nothing on
+   the page can change that strip's color. So it fades in from there, without an edge. */
+.installed dialog::backdrop,
+.installed .leaving::before {
+  background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / .2) 40px, rgb(0 0 0 / .45) 100px, rgb(0 0 0 / .55) 160px);
 }
 
 dialog {
@@ -1231,12 +1532,18 @@ dialog[open]::backdrop {
   pointer-events: none;
 }
 
+.leaving::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .leaving > div {
   position: absolute;
   overflow: hidden;
   box-shadow: var(--below);
   background: var(--bg);
-  border-radius: 26px 26px 0 0;
+  border-radius: 16px 16px 0 0;
 }
 
 @keyframes up {
@@ -1297,6 +1604,19 @@ body:has(dialog[open]) {
   min-height: 44px;
 }
 
+.sheet-top .ask {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.sheet-top .icon-btn.ask {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--bad-soft);
+  font-size: 15px;
+}
+
 .sheet-top .icon-btn {
   background: var(--fill);
 }
@@ -1310,11 +1630,28 @@ body:has(dialog[open]) {
   padding: 8px 16px calc(env(safe-area-inset-bottom) + 28px);
 }
 
+/* Save stays at the bottom of the screen, or right above the keyboard. */
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px 16px max(12px, env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.typing .save-bar {
+  padding-bottom: 10px;
+}
+
+.body:has(+ .save-bar) {
+  padding-bottom: 8px;
+}
+
 .body section:first-child {
   margin-top: 0;
 }
 
-/* A transaction gets the whole screen: no gap, corners, or handle. */
+/* Long forms get the whole screen: no gap, corners, or handle. */
 dialog.page {
   max-width: none;
   height: 100%;
@@ -1322,13 +1659,29 @@ dialog.page {
   border-radius: 0;
 }
 
-.page .sheet-top,
+.page > form,
+.leaving.page form {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
 .page .body {
+  flex: 1;
+}
+
+.page .sheet-top,
+.page .body,
+.page .save-bar {
   padding-inline: max(16px, calc(50% - 264px));
 }
 
 .page .sheet-top {
   padding-top: calc(env(safe-area-inset-top) + 8px);
+}
+
+.page .field {
+  margin-bottom: 16px;
 }
 
 .page .sheet-top::before {
@@ -1337,6 +1690,23 @@ dialog.page {
 
 .leaving.page > div {
   border-radius: 0;
+}
+
+/* A drawer over a full page is still a drawer. */
+#cat-drawer .sheet-top {
+  padding: 16px 14px 8px;
+}
+
+#cat-drawer .sheet-top::before {
+  display: block;
+}
+
+#cat-drawer .body {
+  padding-inline: 16px;
+}
+
+#cat-drawer .field {
+  margin: 0;
 }
 
 /* Forms */
@@ -1348,6 +1718,13 @@ dialog.page {
 }
 
 .field > label,
+.field > .more {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+  margin: 12px 4px 6px;
+}
+
 .field > legend {
   display: block;
   font-size: 14px;
@@ -1361,7 +1738,7 @@ dialog.page {
   width: 100%;
   min-height: 50px;
   border: 1.5px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--r);
   background: var(--card);
   padding: 0 14px;
   font-size: 17px;
@@ -1370,7 +1747,7 @@ dialog.page {
 }
 
 .field select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d7269' stroke-width='2.5'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='%237d7269'%3E%3Cpath d='M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 20px;
@@ -1429,13 +1806,14 @@ dialog.page {
   border-color: var(--bad);
 }
 
+/* Light, so an empty field doesn't look filled in */
 ::placeholder {
-  color: var(--ink-2);
+  color: var(--empty);
   opacity: 1;
 }
 
-.money-box ::placeholder {
-  color: var(--mid);
+.money-box:has(:placeholder-shown) span {
+  color: var(--empty);
 }
 
 .vh {
@@ -1551,24 +1929,255 @@ dialog.page {
   background: var(--accent);
 }
 
-.three {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+.figures {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 
-.three span {
+.figures span {
   font-size: 13px;
   color: var(--ink-2);
   display: block;
 }
 
-.three b {
+.figures b {
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+
+/* A transaction's icon, name, and amount */
+.entry {
+  position: relative;
+  overflow: visible; /* for the list of matches */
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1.5px solid transparent;
+}
+
+.entry:has(input:focus) {
+  border-color: var(--accent);
+}
+
+.entry:has([aria-invalid=true]) {
+  border-color: var(--bad);
+}
+
+.entry > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry > #entry-icon {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+}
+
+#entry-icon .chip {
+  width: 52px;
+  height: 52px;
+  font-size: 26px;
+  color: var(--ink-2);
+}
+
+#entry-icon .chip svg {
+  width: 22px;
+  height: 22px;
+}
+
+.entry .field {
+  margin: 0;
+}
+
+.entry .field > label:not(.vh, .picker) {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* An account's icon: tap it to choose another, from a list that opens below. */
+.entry:has(#icon-open) {
+  flex-wrap: wrap;
+}
+
+.entry > .field {
+  display: contents;
+}
+
+.entry #icon-open {
+  position: relative;
+  border-radius: 50%;
+}
+
+.entry #icon-now .chip {
+  width: 52px;
+  height: 52px;
+  font-size: 26px;
+}
+
+.entry .pen {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.entry .pen svg {
+  width: 12px;
+  height: 12px;
+}
+
+.entry > .field > .err {
+  order: 1;
+  flex: 0 0 100%;
+  padding: 6px 0;
+  margin: 0;
+}
+
+.entry .err {
+  margin-left: 0;
+  padding-left: 0;
+}
+
+.entry .field input {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.entry .money-box {
+  justify-content: flex-start;
+  min-height: 44px;
+  line-height: 1;
+  padding: 0;
+  border: 0;
+  font-size: 36px;
+}
+
+/* Categories that match the name. It opens below the card, so the amount stays in reach. */
+#matches {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  left: -1.5px;
+  right: -1.5px;
+  padding: 4px 0;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgb(0 0 0 / .18);
+}
+
+#matches .row {
+  min-height: 48px;
+}
+
+#matches .row:first-child {
+  border-radius: var(--r) var(--r) 0 0;
+}
+
+/* All four fit on one line. */
+[data-f=utang] .pills {
+  gap: 6px;
+}
+
+[data-f=utang] .pills label {
+  padding-inline: 11px;
+}
+
+/* Date and time, in plain words: the date on the left, the time on the right */
+.when {
+  display: flex;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 16px;
+}
+
+.when:not(:has(> .field:not([hidden]))) {
+  display: none;
+}
+
+.when .field {
+  margin: 0;
+}
+
+.when .picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  min-height: 44px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.when .chip {
+  width: 40px;
+  height: 40px;
+  background: var(--fill);
+  color: var(--ink-2);
+}
+
+.when .chip svg {
+  width: 20px;
+  height: 20px;
+}
+
+.when [data-f=time] .picker {
+  min-height: 40px;
+  margin: 2px 0 2px auto;
+  padding: 0 16px;
+  border-radius: 99px;
+  background: var(--fill);
+  font-size: 15px;
+}
+
+.entry .money-box input {
+  min-height: 44px;
+}
+
+.when .picker:has([aria-invalid=true]) {
+  color: var(--bad);
+}
+
+/* What's chosen as the category */
+.entry .field > .picker {
+  min-height: 30px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* The real picker is see-through and a bit larger, so it's easy to tap. */
+.when .picker input {
+  position: absolute;
+  inset: -4px -8px;
+  width: calc(100% + 16px);
+  min-width: 0;
+  min-height: 0;
+  height: calc(100% + 8px);
+  opacity: 0;
+}
+
+/* On a computer, all of it opens the picker, not just its small icon. */
+.picker input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
 }
 
 /* Empty screens */
@@ -1590,6 +2199,20 @@ dialog.page {
   margin-top: 16px;
 }
 
+/* A main button with a quieter one under it */
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+/* The bar on Home while looking at made-up data */
+.card.sample {
+  margin-bottom: 0;
+  padding: 6px 8px 6px 16px;
+}
+
 /* The message at the bottom */
 #toast {
   position: fixed;
@@ -1601,7 +2224,7 @@ dialog.page {
   border: 0;
   padding: 6px 8px 6px 18px;
   min-height: 50px;
-  border-radius: 16px;
+  border-radius: var(--r);
   background: var(--toast);
   color: #ffffff;
   display: flex;
@@ -1615,6 +2238,10 @@ dialog.page {
   z-index: 20;
   font-weight: 500;
   font-size: 15px;
+}
+
+body:has(#nav[hidden]) #toast {
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
 }
 
 #toast.on {
@@ -1653,6 +2280,15 @@ nav .add {
   transition: transform .18s var(--ease), background-color .15s, box-shadow .15s;
 }
 
+.arrow:active,
+nav button:not(.add):active {
+  opacity: .5;
+}
+
+.sublist button:active {
+  color: var(--ink);
+}
+
 .btn:active,
 .pills label:active,
 .subs button:active,
@@ -1673,9 +2309,7 @@ button.row {
 }
 
 .adder:not([hidden]),
-#icon-panel:not([hidden]),
-.cat-now:not([hidden]),
-.cat-grid:not([hidden]) {
+.cat-subs:not([hidden]) {
   animation: appear .2s var(--ease);
 }
 

@@ -1,0 +1,42 @@
+// Lets a mouse drag things the way a finger does: a line of choices sideways, and the
+// page or drawer up and down. Phones scroll by themselves, so touches are left alone.
+const LINES = '.pills, .cats';
+const TYPED_IN = 'input:not([type=radio], [type=checkbox]), select, textarea';
+let drag = null;
+
+addEventListener('pointerdown', e => {
+  drag = null;
+  if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest(TYPED_IN)) return;
+  const page = e.target.closest('dialog') || document.scrollingElement;
+  drag = { x: e.clientX, y: e.clientY, line: e.target.closest(LINES), page, moving: null };
+});
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!e.buttons) return stop();
+  const across = e.clientX - drag.x, down = e.clientY - drag.y;
+  if (!drag.moving) {
+    // A small wobble during a click isn't a drag.
+    if (Math.hypot(across, down) < 6) return;
+    const sideways = drag.line && Math.abs(across) > Math.abs(down);
+    drag.moving = sideways ? drag.line : drag.page;
+    document.documentElement.classList.add('dragging');
+  }
+  if (drag.moving === drag.line) drag.line.scrollLeft -= across;
+  else drag.page.scrollTop -= down;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+});
+function stop() {
+  const moved = drag?.moving;
+  drag = null;
+  document.documentElement.classList.remove('dragging');
+  if (!moved) return;
+  // Letting go would also count as a click on whatever is under the mouse.
+  const ignore = e => { e.preventDefault(); e.stopPropagation(); };
+  addEventListener('click', ignore, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', ignore, true));
+}
+addEventListener('pointerup', stop);
+addEventListener('pointercancel', stop);
+// Pictures would otherwise be picked up instead.
+addEventListener('dragstart', e => e.preventDefault());

@@ -1,59 +1,91 @@
-// Pay later: items bought in installments, grouped by the account they're paid to.
+// Pay later: credit cards, and items bought in installments, grouped by the account they're
+// paid to.
 import * as L from '../logic.js';
 import { $, esc, toast } from '../ui/dom.js';
-import { commit, state, today } from '../ui/state.js';
-import { day, dueWhen, money, plural, when } from '../ui/format.js';
+import { commit, state, today, ui } from '../ui/state.js';
+import { day, dueFull, isLate, money, overdue, plural, when } from '../ui/format.js';
 import { accounts, byId, catOf, isAsset, providerOf, PROVIDERS, providersInUse, splitPlan, sum, timeFor } from '../ui/lookups.js';
-import { catChip, svg } from '../ui/icons.js';
-import { card, empty, section, track } from '../ui/parts.js';
+import { accChip, catChip, iconBtn, laterChip, ring } from '../ui/icons.js';
+import { card, empty, row, section, subHeader, track } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { accountFieldType, accountOptions, openForm } from '../ui/form.js';
+import { accountOptions, openForm } from '../ui/form.js';
 import { accountForm } from './accounts.js';
 
 // ---------- The tab ----------
 export function payLaterTab() {
-  if (!state.plans.length) {
+  // Items that are fully paid aren't listed: their payments are in the transactions.
+  const cards = cardRows(), open = state.plans.map(plan => ({ plan, info: L.planInfo(state, plan) })).filter(item => item.info.left);
+  if (!open.length && !cards) {
     return `<section>${empty('🧾', 'No pay later yet', 'Add what you bought on SPayLater, LazPayLater, GGives, Home Credit, Atome, or a card installment.', '<button class="btn" data-a="editPlan">Add an item</button>')}</section>`;
   }
-  const list = state.plans.map(plan => ({ plan, info: L.planInfo(state, plan) }));
-  list.sort((a, b) => ((a.info.next || '9') < (b.info.next || '9') ? -1 : 1));
-  const byProvider = {};
-  for (const item of list) if (item.info.left) (byProvider[providerOf(item.plan)] ??= []).push(item);
-  const groups = Object.entries(byProvider), paid = list.filter(item => !item.info.left);
-  return groups.map(([provider, items]) => providerGroup(provider, items, groups.length > 1)).join('')
-    + (paid.length ? section('Fully paid', card(paid.map(paidRow).join(''))) : '');
+  open.sort((a, b) => (a.info.next < b.info.next ? -1 : 1));
+  // A row for each account, in the order they're due. Items that aren't on one have
+  // their own rows.
+  const providers = [...new Set(open.map(item => providerOf(item.plan) || item))];
+  const rows = providers.map(x => (typeof x === 'string' ? providerRow(x, open.filter(item => providerOf(item.plan) === x)) : itemRow(x, true)));
+  const items = card(rows.join(''));
+  return (cards && section('Credit cards', card(cards)))
+    + (!rows.length ? '' : cards ? section('Pay later', items) : `<section>${items}</section>`);
 }
-// One pay later account: its next bill with a Pay button, then the items on it.
-function providerGroup(provider, items, hasOthers) {
-  const end = L.billEnd(state, items.map(x => x.plan), today), { next } = items[0].info, late = next < today;
-  const bill = sum(items, x => L.planDue(state, x.plan, end) * x.plan.amount), left = sum(items, x => x.info.remaining);
-  // "Other" items are from different places, so there's no shared bill to pay.
-  const showDates = !provider || items.some(x => x.info.next !== next);
-  const alreadyShown = provider ? bill : items.length === 1 && items[0].plan.amount;
-  const head = provider && `<div class="row bill"><span class="grow"><span class="s ${late ? 'bad' : ''}">${late ? 'Was due' : 'Due'} ${dueWhen(next)}</span><b class="num">${money(bill)}</b></span><button class="btn sm" data-a="payLater" data-id="${end + esc(provider)}" aria-label="Pay ${esc(provider)}">Pay</button></div>`;
-  const add = provider && `<button class="row add" data-a="addItem" data-id="${esc(provider)}">${svg('plus')}<span>Add an item</span></button>`;
-  return section(
-    esc(provider || (hasOthers ? 'Other' : 'Pay later')),
-    card(head + items.map(x => openRow(x, showDates)).join('') + add),
-    left !== alreadyShown ? `<span class="muted num">${money(left)} left</span>` : '',
-  );
+// What's left to pay on each card's last statement, in the order they're due. Cards with
+// nothing to pay are last.
+function cardRows() {
+  return accounts(a => !isAsset(a))
+    .map(a => ({ a, info: L.cardInfo(state, a, today) }))
+    .sort((x, y) => (x.info.status === 'clear') - (y.info.status === 'clear') || (x.info.due < y.info.due ? -1 : 1))
+    .map(({ a, info }) => {
+      const late = info.status === 'overdue';
+      const note = info.status === 'clear' ? 'Nothing due' : late ? overdue(info.due) : day(info.due);
+      return row({ action: 'account', id: a.id, chip: accChip(a), title: a.name, note, amount: money(info.remaining), late });
+    }).join('');
 }
-function planRow(plan, { title, note, bar = '', tone = '', amount, small }) {
-  return `<button class="row" data-a="plan" data-id="${esc(plan.id)}">${catChip(catOf(plan.categoryId))}<span class="grow"><span class="t">${esc(title)}</span><span class="s">${note}</span>${bar}</span><span class="amt num ${tone}">${money(amount)}<small>${small}</small></span></button>`;
+// The next bill on an account covers everything due in the same month.
+function nextBill(items) {
+  const end = L.billEnd(state, items.map(x => x.plan), today), { next } = items[0].info;
+  return { end, next, late: isLate(next), amount: sum(items, x => L.planDue(state, x.plan, end) * x.plan.amount) };
 }
-function openRow({ plan, info }, showDate) {
-  const late = info.next < today;
-  const date = showDate ? `, ${late ? 'was due' : 'due'} ${day(info.next)}` : '';
-  return planRow(plan, {
-    title: splitPlan(plan)[1],
-    note: `${info.paid} of ${plan.count} paid${date}`,
-    bar: track(info.paid / plan.count * 100),
-    tone: late ? 'bad' : '',
-    amount: plan.amount,
-    small: info.left > 1 ? 'a month' : 'last one',
+function providerRow(provider, items) {
+  const bill = nextBill(items), total = sum(items, x => x.plan.amount * x.plan.count);
+  return row({
+    action: 'openLater',
+    id: provider,
+    chip: ring(laterChip(provider), 1 - sum(items, x => x.info.remaining) / total),
+    title: provider,
+    note: bill.late ? overdue(bill.next) : day(bill.next),
+    amount: money(bill.amount),
+    late: bill.late,
   });
 }
-const paidRow = ({ plan }) => planRow(plan, { title: L.planName(plan), note: 'Fully paid 🎉', amount: plan.amount * plan.count, small: 'total' });
+function itemRow({ plan, info }, showDate, showAmount = true) {
+  const late = showDate && isLate(info.next);
+  const left = info.left === 1 ? 'Last payment' : `${info.left} payments left`;
+  return row({
+    action: 'plan',
+    id: plan.id,
+    chip: ring(catChip(catOf(plan.categoryId)), info.paid / plan.count),
+    title: splitPlan(plan)[1],
+    note: showDate ? `${late ? overdue(info.next) : day(info.next)}, ${left.toLowerCase()}` : left,
+    amount: showAmount ? money(plan.amount) : '',
+    late,
+  });
+}
+
+// ---------- One account ----------
+// Its next bill, then the items on it.
+export function laterScreen() {
+  const provider = ui.id;
+  const items = state.plans
+    .filter(plan => providerOf(plan) === provider)
+    .map(plan => ({ plan, info: L.planInfo(state, plan) }))
+    .filter(item => item.info.left)
+    .sort((a, b) => (a.info.next < b.info.next ? -1 : 1));
+  const bill = nextBill(items), left = sum(items, x => x.info.remaining);
+  const showDates = items.some(x => x.info.next !== bill.next);
+  return `${subHeader(esc(provider), '', 'the last screen', iconBtn('plus', 'addItem', provider, `Add to ${provider}`), 'back')}
+    <div class="figure"><span class="${bill.late ? 'bad' : 'muted'}">${dueFull(bill.next)}</span><b class="num">${money(bill.amount)}</b></div>
+    <button class="btn wide" data-a="payLater" data-id="${bill.end + esc(provider)}">Mark as paid</button>
+    ${section('Items', card(items.map(x => itemRow(x, showDates, items.length > 1)).join('')), left === bill.amount ? '' : `<span class="muted num">${money(left)} left</span>`)}`;
+}
 
 // ---------- One item ----------
 function showPlan(plan) {
@@ -62,8 +94,8 @@ function showPlan(plan) {
   const top = `<div class="figure"><span class="muted">${label}</span><b class="num">${money(info.left ? info.remaining : plan.amount * plan.count)}</b><span class="muted">${info.paid} of ${plan.count} payments of ${money(plan.amount)}</span>${track(info.paid / plan.count * 100)}</div>`;
   let next = '';
   if (info.next) {
-    const days = L.diffDays(today, info.next), date = days <= 14 && days >= -1 ? ` (${day(info.next)})` : '';
-    next = `<p style="text-align:center;margin-bottom:16px">Next payment is due <b>${when(info.next)}</b>${date}.</p>`;
+    const days = L.diffDays(today, info.next), date = days <= 14 ? ` (${day(info.next)})` : '';
+    next = `<p style="text-align:center;margin-bottom:16px">Next payment is ${isLate(info.next) ? `<b class="bad">${overdue(info.next)}</b>` : `due <b>${when(info.next)}</b>`}${date}.</p>`;
   }
   const pay = info.left ? `<button type="button" class="btn" data-a="payPlan" data-id="${esc(plan.id)}">Mark ${money(plan.amount)} paid</button>` : '';
   show(bought, `${top}${next}<div class="btns">${pay}</div>`, { edit: ['editPlan', plan.id] });
@@ -104,6 +136,7 @@ function planForm(plan, addTo) {
   }
   const logged = plan ? L.planInfo(state, plan).paid - plan.paidBefore : 0;
   openForm({
+    page: true,
     title: plan ? 'Edit item' : addTo ? `Add to ${addTo}` : 'Add pay later',
     values,
     fields: [
@@ -116,7 +149,7 @@ function planForm(plan, addTo) {
       ],
       { key: 'first', label: 'First due date', type: 'date', hint: 'Payments are monthly, on this day.' },
       { key: 'paidBefore', label: 'Already paid before today', type: 'whole', min: 0, max: 120 },
-      { key: 'accountId', label: 'Pay from', type: accountFieldType(accounts()), options: accountOptions(accounts()), hint: 'For a card installment, choose the card. Each payment is added to its bill.' },
+      { key: 'accountId', label: 'Pay from', type: 'pills', options: accountOptions(accounts()), hint: 'For a card installment, choose the card. Each payment is added to its bill.' },
       { key: 'auto', label: 'On the due date', type: 'seg', options: [['no', 'Ask me first'], ['yes', 'Log it for me']] },
       { key: 'categoryId', label: 'Category', type: 'category', kind: 'expense' },
     ],
@@ -164,14 +197,15 @@ function payForm(provider, end) {
   const choice = v => (v.how === 'all' ? 'all' : 'bill');
   const items = key => ({ key, label: 'Items in this payment', type: 'checks', options: lines[key], showIf: v => choice(v) === key });
   openForm({
-    title: `Pay ${provider}`,
+    page: true,
+    title: `${provider} payment`,
     values: { how: 'bill', date: today, accountId: billed[0]?.plan.accountId },
     fields: [
-      { key: 'total', type: 'html', html: '<div class="figure"><span class="muted">You\'re paying</span><b class="num" id="pay-total" aria-live="polite"></b></div>' },
-      ...(hasMore ? [{ key: 'how', label: 'What are you paying?', type: 'seg', hideLabel: true, options: [['bill', 'This bill'], ['all', 'Everything left']] }] : []),
+      { key: 'total', type: 'html', html: '<div class="figure"><span class="muted">You paid</span><b class="num" id="pay-total" aria-live="polite"></b></div>' },
+      ...(hasMore ? [{ key: 'how', label: 'What did you pay?', type: 'seg', hideLabel: true, options: [['bill', 'This bill'], ['all', 'Everything left']] }] : []),
       items('bill'),
       ...(hasMore ? [items('all')] : []),
-      { key: 'accountId', label: 'Paid from', type: accountFieldType(accounts()), options: accountOptions(accounts()) },
+      { key: 'accountId', label: 'Paid from', type: 'pills', options: accountOptions(accounts()) },
       { key: 'date', label: 'Date', type: 'date', max: today },
     ],
     refresh(typed) {

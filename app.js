@@ -8,10 +8,12 @@ import * as L from './logic.js';
 import { load } from './store.js';
 import { $, sheet, view } from './ui/dom.js';
 import { persist, resetFilters, saving, setState, setToday, state, today, ui, undo } from './ui/state.js';
-import { smooth } from './ui/motion.js';
-import { go, render } from './ui/router.js';
-import { close } from './ui/sheet.js';
-import { form } from './ui/form.js';
+import { calm, smooth } from './ui/motion.js';
+import './ui/mouse-drag.js';
+import './ui/swipe-back.js';
+import { back, go, render } from './ui/router.js';
+import { cancel } from './ui/sheet.js';
+import { remove } from './ui/form.js';
 import { categoryActions } from './ui/category-field.js';
 import { iconActions } from './ui/icon-field.js';
 import { homeActions } from './screens/home.js';
@@ -29,13 +31,25 @@ import { settingsActions } from './screens/settings.js';
 // A button says what it does with data-a="name", and which item with data-id.
 const actions = {
   tab: d => {
+    // Another tab opens where you left it. Tapping the one you're on goes to the top,
+    // then starts it over.
+    if (d.id !== ui.tab) {
+      // "See all" on Home opened that list, so Spending itself starts at its summary.
+      if (d.id === 'spending' && ui.listFrom !== 'spending' && ui.view === 'all') {
+        resetFilters();
+        Object.assign(ui, { view: 'summary', listFrom: '' });
+      }
+      return go(d.id, ui.scrolled[d.id]);
+    }
+    if (scrollY > 4) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
     resetFilters();
     if (d.id === 'spending') Object.assign(ui, { view: 'summary', anchor: today });
-    go(d.id);
+    render();
   },
-  close,
+  back,
+  close: cancel,
   undo,
-  danger: () => form.danger.run(),
+  danger: remove,
   ...categoryActions,
   ...iconActions,
   ...homeActions,
@@ -97,15 +111,17 @@ try {
 // Looks for a new version whenever the app is opened, and switches to it as soon as
 // nothing is being typed.
 if ('serviceWorker' in navigator) {
-  const worker = navigator.serviceWorker, updating = !!worker.controller;
-  let ready = false;
+  const worker = navigator.serviceWorker;
+  // The first copy saved to the phone is this same version, so only later ones count.
+  let hasCopy = !!worker.controller, ready = false;
   const refresh = async () => {
     if (!ready || sheet.open) return;
     await saving.catch(() => {});
     location.reload();
   };
   worker.addEventListener('controllerchange', () => {
-    ready = updating;
+    ready = hasCopy;
+    hasCopy = true;
     refresh();
   });
   sheet.addEventListener('close', () => setTimeout(refresh, 300));

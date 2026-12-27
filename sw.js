@@ -1,9 +1,9 @@
 // Keeps a copy of the app on the phone so it opens without signal.
 // Change VERSION whenever any file changes, so phones pick up the update, and add
 // new files to the lists below.
-const VERSION = 'kinsenas-50';
+const VERSION = 'kinsenas-91';
 
-const UI = ['category-field', 'dom', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'parts', 'router', 'sheet', 'state'];
+const UI = ['category-field', 'category-match', 'dom', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'mouse-drag', 'over-form', 'parts', 'phosphor', 'router', 'sheet', 'state', 'swipe-back'];
 const SCREENS = ['accounts', 'bills', 'categories', 'home', 'pay-later', 'recurring', 'settings', 'spending', 'transaction', 'utang'];
 const BANKS = [
   'bdo', 'bpi', 'chinabank', 'eastwest', 'gcash', 'gotyme', 'landbank', 'maribank', 'maya',
@@ -18,7 +18,7 @@ const APPS = [
   'tiktok', 'viu', 'watsons', 'youtube', 'ytmusic', 'zalora',
 ];
 const FILES = [
-  './', 'index.html', 'styles.css', 'manifest.json', 'app.js', 'logic.js', 'store.js',
+  './', 'index.html', 'styles.css', 'manifest.json', 'app.js', 'logic.js', 'sample.js', 'store.js',
   'fonts/figtree.woff2', 'fonts/figtree-ext.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   ...UI.map(name => `ui/${name}.js`),

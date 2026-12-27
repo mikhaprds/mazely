@@ -12,13 +12,14 @@ export function move(el, frames, ms = 200, options) {
 
 // Everything that moves or resizes the drawer goes through here: the change is made
 // at once, then the drawer glides from where it was on screen to where it belongs.
+const topDrawer = () => sheet.querySelector('dialog[open]:not([data-leaving])') || sheet;
 export function glide(change, ms = 320) {
-  const before = sheet.open ? sheet.getBoundingClientRect().top : null;
+  const box = topDrawer(), before = box.open ? box.getBoundingClientRect().top : null;
   change();
-  if (before === null || !sheet.open) return;
-  const distance = before - sheet.offsetTop;
+  if (before === null || !box.open || box !== topDrawer()) return;
+  const distance = before - box.offsetTop;
   if (Math.abs(distance) > 1) {
-    move(sheet, [{ transform: `translateY(${distance}px)` }, { transform: 'none' }], ms, { easing: GLIDE });
+    move(box, [{ transform: `translateY(${distance}px)` }, { transform: 'none' }], ms, { easing: GLIDE });
   }
 }
 

@@ -6,14 +6,14 @@ import { state, today } from './state.js';
 const withCents = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const whole = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 0 });
 export function money(centavos, showPlus) {
-  if (state.settings.hide) return '₱••••';
   const amount = Math.abs(centavos), format = amount % 100 ? withCents : whole;
   const sign = centavos < 0 ? '−' : showPlus ? '+' : '';
   return `${sign}₱${format.format(amount / 100)}`;
 }
+// For what's in an account or owed on a card, which the eye button on Home hides.
+export const balanceMoney = (centavos, showPlus) => (state.settings.hide ? '₱••••' : money(centavos, showPlus));
 // For tight spaces: ₱950, ₱1.2k, ₱12k, ₱1.2M.
 export function shortMoney(centavos) {
-  if (state.settings.hide) return '•••';
   if (centavos >= 1e8) return `₱${(centavos / 1e8).toFixed(1)}M`;
   if (centavos >= 1e6) return `₱${whole.format(centavos / 1e5)}k`;
   if (centavos >= 1e5) return `₱${(centavos / 1e5).toFixed(1)}k`;
@@ -23,6 +23,13 @@ export function shortMoney(centavos) {
 export function toInput(centavos) {
   if (centavos == null) return '';
   return centavos % 100 ? (centavos / 100).toFixed(2) : String(centavos / 100);
+}
+
+// "1250.5" → "1,250.5", for amounts being typed. Anything else stays as it is.
+export function groupDigits(text) {
+  const [, sign, whole, rest] = /^(-?)([\d,]*)(\.\d*)?$/.exec(text) || [];
+  if (whole === undefined) return text;
+  return sign + whole.replace(/,/g, '').replace(/\B(?=(\d{3})+$)/g, ',') + (rest || '');
 }
 
 // ---------- Dates ('YYYY-MM-DD') and times ('HH:MM') ----------
@@ -51,12 +58,12 @@ export function dueWhen(date) {
   const days = L.diffDays(today, date);
   return when(date) + (days > 1 && days <= 14 ? `, ${day(date)}` : '');
 }
-export function timeText(tx) {
-  const time = L.timeOf(tx);
-  if (!time) return time;
-  const hour = +time.slice(0, 2);
-  return `${hour % 12 || 12}:${time.slice(3)} ${hour < 12 ? 'AM' : 'PM'}`;
-}
+// 15:38 or 3:38 PM, the way the phone shows it.
+export const timeText = time => new Date(`2000-01-01T${time}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// "3 days overdue" or "Due Jan 2" for lists. A bill's own page adds the date it was due.
+export const isLate = date => date < today;
+export const overdue = date => `${plural(L.diffDays(date, today), 'day')} overdue`;
+export const dueFull = date => (isLate(date) ? `Due ${day(date)}, ${overdue(date)}` : `Due ${dueWhen(date)}`);
 
 // ---------- Words ----------
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -69,6 +76,7 @@ export const splitNames = text => [...new Set(text.split(',').map(x => x.trim())
 
 const symbols = text => [...new Intl.Segmenter().segment(text.trim())].map(x => x.segment);
 export const firstSymbol = text => symbols(text)[0] || '';
+export const isEmoji = symbol => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(symbol);
 export const lastSymbol = text => symbols(text).at(-1) || '';
 // "🏓 Pickleball" → ['Pickleball', '🏓']
 export function splitIcon(name) {
