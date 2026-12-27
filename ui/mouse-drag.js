@@ -30,10 +30,13 @@ function stop() {
   const moved = drag?.moving;
   drag = null;
   document.documentElement.classList.remove('dragging');
-  if (!moved) return;
-  // Letting go would also count as a click on whatever is under the mouse.
-  const ignore = e => { e.preventDefault(); e.stopPropagation(); };
-  addEventListener('click', ignore, { capture: true, once: true });
+  if (moved) ignoreClick();
+}
+// Letting go would also count as a click on whatever is under the mouse.
+export function ignoreClick() {
+  // Clicks made by the app itself, like going back, still count.
+  const ignore = e => { if (e.isTrusted) { e.preventDefault(); e.stopPropagation(); } };
+  addEventListener('click', ignore, true);
   setTimeout(() => removeEventListener('click', ignore, true));
 }
 addEventListener('pointerup', stop);

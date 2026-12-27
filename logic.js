@@ -268,19 +268,21 @@ export function needsYou(state, today) {
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
+// Charged to a credit card, so it's paid as part of that card's bill.
+export const onCard = (state, x) => state.accounts.find(a => a.id === x.accountId)?.type === 'card';
 export const cardBills = (state, today) => state.accounts
   .filter(a => a.type === 'card' && !a.archived)
   .map(a => ({ card: a, info: cardInfo(state, a, today) }))
   .filter(({ info }) => info.remaining > 0)
   .map(({ card, info }) => ({ kind: 'card', id: card.id, name: card.name, date: info.due, about: info.last.about, amount: info.remaining }));
 // What Home shows: due by today, and due in the next few days. Things that are
-// charged by themselves are left out.
+// charged by themselves or to a card are left out of what's next.
 export function homeDues(state, today, days = 3) {
   const cards = cardBills(state, today), end = addDays(today, days);
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   return {
     now: [...needsYou(state, today), ...cards.filter(due => due.date <= today)].sort(byDate),
-    soon: [...upcoming(state, today, end).filter(due => !due.auto), ...cards]
+    soon: [...upcoming(state, today, end).filter(due => !due.auto && !due.charged), ...cards]
       .filter(due => due.date > today && due.date <= end).sort(byDate),
   };
 }
@@ -291,14 +293,14 @@ export function upcoming(state, today, end) {
   for (const r of state.recurring) {
     if (r.type !== 'expense') continue;
     for (let d = r.next, n = 0; d <= end && n < 60; d = nextOccurrence(r, d, state.settings.paydays), n++)
-      out.push({ kind: 'recurring', id: r.id, name: r.name, date: d, amount: r.amount, auto: r.auto });
+      out.push({ kind: 'recurring', id: r.id, name: r.name, date: d, amount: r.amount, auto: r.auto, charged: onCard(state, r) });
   }
   for (const p of state.plans) {
     const { paid } = planInfo(state, p);
     for (let k = paid; k < p.count; k++) {
       const d = addMonths(p.first, k, p.day);
       if (d > end) break;
-      out.push({ kind: 'plan', id: p.id, name: planName(p), date: d, amount: p.amount, n: k + 1, of: p.count, auto: p.auto });
+      out.push({ kind: 'plan', id: p.id, name: planName(p), date: d, amount: p.amount, n: k + 1, of: p.count, auto: p.auto, charged: onCard(state, p) });
     }
   }
   for (const d of state.debts) {

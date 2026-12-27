@@ -15,15 +15,13 @@ const NO_ACCOUNT = ['', "Don't change an account"];
 
 // ---------- The tab ----------
 export function utangTab() {
-  if (!state.debts.length) {
-    return `<section>${empty('🤝', 'No utang on record', 'Keep track of what you lent and borrowed.', '<button class="btn" data-a="addBill" data-id="utang">Add utang</button>')}</section>`;
+  // Settled ones aren't listed: their payments are in the transactions.
+  const open = state.debts.map(debt => ({ debt, left: L.debtLeft(state, debt) })).filter(x => x.left > 0);
+  if (!open.length) {
+    return `<section>${empty('🤝', 'No utang right now', 'Keep track of what you lent and borrowed.', '<button class="btn" data-a="addBill" data-id="utang">Add utang</button>')}</section>`;
   }
-  const list = state.debts.map(debt => ({ debt, left: L.debtLeft(state, debt) }));
-  list.sort((a, b) => ((a.debt.due || '9') < (b.debt.due || '9') ? -1 : 1));
-  const open = list.filter(x => x.left > 0), settled = list.filter(x => x.left <= 0);
-  return group('Borrowed', open.filter(x => iOwe(x.debt)))
-    + group('Lent', open.filter(x => !iOwe(x.debt)))
-    + (settled.length ? section('Settled', card(settled.map(debtRow).join(''))) : '');
+  open.sort((a, b) => ((a.debt.due || '9') < (b.debt.due || '9') ? -1 : 1));
+  return group('Borrowed', open.filter(x => iOwe(x.debt))) + group('Lent', open.filter(x => !iOwe(x.debt)));
 }
 function group(title, list) {
   if (!list.length) return '';
@@ -31,18 +29,15 @@ function group(title, list) {
   return section(title, card(list.map(debtRow).join('')), total);
 }
 function debtRow({ debt, left }) {
-  const open = left > 0, late = open && debt.due && isLate(debt.due), icon = emoji(iOwe(debt) ? '🫴' : '🫶');
-  let small = '';
-  if (!open) small = iOwe(debt) ? 'paid back' : 'collected';
-  else if (debt.due) small = late ? overdue(debt.due) : `due ${day(debt.due)}`;
+  const late = debt.due && isLate(debt.due);
   return row({
     action: 'debt',
     id: debt.id,
-    chip: open ? ring(icon, 1 - left / debt.amount) : icon,
+    chip: ring(emoji(iOwe(debt) ? '🫴' : '🫶'), 1 - left / debt.amount),
     title: debt.person,
     note: debt.note || `Since ${day(debt.date)}`,
-    amount: money(open ? left : debt.amount),
-    small,
+    amount: money(left),
+    small: !debt.due ? '' : late ? overdue(debt.due) : `due ${day(debt.due)}`,
     smallLate: late,
   });
 }

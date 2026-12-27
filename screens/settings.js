@@ -1,25 +1,21 @@
-// Settings: paydays, what Home shows, backups, and starting over.
+// Settings: categories, what Home shows, backups, and starting over.
 import * as L from '../logic.js';
 import { $, toast, view } from '../ui/dom.js';
 import { commit, persist, resetFilters, setState, state, today } from '../ui/state.js';
 import { go, render } from '../ui/router.js';
-import { day, ordinal, plural } from '../ui/format.js';
+import { day, plural } from '../ui/format.js';
 import { parentOf } from '../ui/lookups.js';
 import { emoji, svg } from '../ui/icons.js';
 import { card, section, subHeader } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { openForm } from '../ui/form.js';
-import { dayOfMonth } from './accounts.js';
 
 export function settingsScreen() {
-  const { paydays, cashOnly, hideDueNow, hideTotal, lastBackup } = state.settings;
+  const { cashOnly, hideDueNow, hideTotal, lastBackup } = state.settings;
   const all = state.categories.filter(c => !c.archived), subs = all.filter(parentOf).length;
   const subCount = subs ? `, ${subs} ${subs === 1 ? 'subcategory' : 'subcategories'}` : '';
   const text = (title, note) => `<span class="grow"><span class="t">${title}</span><span class="s">${note}</span></span>`;
-  const toPage = (tab, icon, title, note) => `<button type="button" class="row go" data-a="tab" data-id="${tab}">${emoji(icon)}${text(title, note)}${svg('right')}</button>`;
   const button = (action, icon, title, note) => `<button type="button" class="row" data-a="${action}" data-id="">${emoji(icon)}${text(title, note)}</button>`;
-  const general = toPage('categories', '🏷️', 'Categories', `${all.length - subs} categories${subCount}`)
-    + button('paydays', '📅', 'Paydays', `The ${ordinal(paydays[0])} and ${ordinal(paydays[1])}`);
+  const categories = `<button type="button" class="row go" data-a="categories" data-id="settings">${emoji('🏷️')}${text('Categories', `${all.length - subs} categories${subCount}`)}${svg('right')}</button>`;
   const toggle = (action, icon, title, on) => `<button type="button" class="row" role="switch" aria-checked="${on}" data-a="${action}">${emoji(icon)}<span class="grow"><span class="t wrap">${title}</span></span><span class="switch" aria-hidden="true"></span></button>`;
   const home = toggle('hideTotal', '💰', 'Show total balance', !hideTotal)
     + toggle('hideDueNow', '⏰', 'Show “Due now”', !hideDueNow)
@@ -28,25 +24,11 @@ export function settingsScreen() {
     + button('restore', '📥', 'Restore a backup', 'Replaces what is in the app now');
   const backupNote = '<p class="hint">Your data stays on this phone. If you delete the app icon, it goes too, so keep a backup. Backup files are not locked with a password.</p>';
   return `${subHeader('Settings', 'home', 'Home')}
-    <section>${card(general)}</section>
+    <section>${card(categories)}</section>
     ${section('Home', card(home))}
     ${section('Backup', card(backup) + backupNote)}
     ${state.accounts.length || state.tx.length ? `<section>${card(button('startOver', '🧹', 'Start over', state.sample ? 'Clears the sample data' : 'Clears everything in the app'))}</section>` : ''}
     <input type="file" id="file" accept=".json,application/json" hidden>`;
-}
-
-function paydayForm() {
-  const [first, second] = state.settings.paydays;
-  openForm({
-    title: 'Paydays',
-    values: { a: first, b: second },
-    fields: [
-      [dayOfMonth('a', 'First payday'), dayOfMonth('b', 'Second payday')],
-      { key: 'n', type: 'html', html: '<p class="hint">In shorter months, a payday on the 30th or 31st moves to the last day.</p>' },
-    ],
-    check: v => (v.b - v.a < 5 || v.a + 31 - v.b < 5 ? { b: 'Make this later in the month, at least 5 days apart.' } : {}),
-    save: v => commit(() => { state.settings.paydays = [v.a, v.b]; }, 'Paydays saved'),
-  });
 }
 
 // ---------- Backups ----------
@@ -111,7 +93,6 @@ function flip(key) {
 
 export const settingsActions = {
   settings: () => go('settings'),
-  paydays: paydayForm,
   hideTotal: () => flip('hideTotal'),
   hideDueNow: () => flip('hideDueNow'),
   cashOnly: () => flip('cashOnly'),

@@ -3,7 +3,7 @@ import * as L from '../logic.js';
 import { esc } from './dom.js';
 import { state, today } from './state.js';
 import { day, money, overdue, plural, weekday, when } from './format.js';
-import { accName, accOf, byId, catOf, isCardFee, nameOf, parentOf, splitPlan, sum } from './lookups.js';
+import { accName, accOf, byId, catOf, nameOf, parentOf, providerOf, splitPlan, sum } from './lookups.js';
 import { accChip, catChip, dueChip, emoji, iconBtn, iconOf, iconSrc, svg } from './icons.js';
 
 // ---------- Basics ----------
@@ -108,6 +108,19 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     tone: 'good',
   });
 }
+// Daily interest is one entry per account each month, on the latest day it was
+// added, so it doesn't bury everything else.
+export function mergeInterest(list) {
+  const merged = {}, out = [];
+  for (const t of list) {
+    if (t.type !== 'interest') { out.push(t); continue; }
+    const key = t.date.slice(0, 7) + '|' + t.accountId;
+    if (!merged[key]) out.push(merged[key] = { ...t, amount: 0, days: 0 });
+    merged[key].amount += t.amount;
+    merged[key].days++;
+  }
+  return out;
+}
 // A heading and a card for each day.
 export function byDay(list, showTotals) {
   const heading = date => (date === today ? 'Today' : date === L.addDays(today, -1) ? 'Yesterday' : weekday(date));
@@ -120,14 +133,14 @@ export function byDay(list, showTotals) {
 
 // ---------- Things that are due ----------
 export const dueName = due => (due.kind === 'debt' ? `Pay back ${due.name}` : due.name);
-const OPEN_ACTION = { recurring: 'bill', plan: 'plan', later: 'payLater', debt: 'debt', card: 'account' };
+const OPEN_ACTION = { recurring: 'bill', plan: 'plan', later: 'openLater', debt: 'debt', card: 'account' };
 const PAY_ACTION = { recurring: 'confirm', plan: 'payPlan', later: 'payLater', debt: 'payDebt', card: 'payCard' };
 // Rows with a check to mark each one as done, which opens a short form first. Tapping the
 // row itself opens what's due.
 function doneRow(due) {
   let label = 'Mark as paid';
   if (due.income) label = 'Mark as received';
-  else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) label = 'Mark as charged';
+  else if (due.kind === 'recurring' && L.onCard(state, byId('recurring', due.id))) label = 'Mark as charged';
   const button = iconBtn('done', PAY_ACTION[due.kind], due.id, `${label}: ${dueName(due)}`);
   return withButton(dueRow(due, due.income ? `Expected ${when(due.date)}` : dueText(due)), button, money(due.amount));
 }
@@ -137,7 +150,9 @@ export const dueNow = need => (need.length ? section('Due now', card(joinLater(n
 // Tapping it opens what's due, where it can be paid. Income is never late.
 export function dueRow(due, note = day(due.date)) {
   const late = due.date < today && !due.income;
-  return row({ action: OPEN_ACTION[due.kind], id: due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount), late });
+  // Anything on a pay later account opens that account's page.
+  const provider = due.kind === 'later' ? due.name : due.kind === 'plan' && providerOf(byId('plans', due.id));
+  return row({ action: OPEN_ACTION[provider ? 'later' : due.kind], id: provider || due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount), late });
 }
 // Installments on the same pay later account are paid together, so they show as
 // one bill: per due date, or all in one if they're due now.

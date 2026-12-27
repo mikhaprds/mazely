@@ -27,7 +27,7 @@ export function homeScreen() {
 // only one account, that account takes the total's place. The total can be
 // switched off in Settings.
 function accountGroups(list) {
-  const own = list.filter(isAsset), more = seeAll('tab', 'accounts');
+  const own = list.filter(isAsset), more = seeAll('seeAccounts');
   const rows = card((own.length ? own : list).map(accountRow).join(''));
   if (!own.length || state.settings.hideTotal) return section('Accounts', rows, more);
   const total = sum(own, a => L.balance(state, a)), single = own.length === 1;
@@ -78,10 +78,9 @@ export const homeActions = {
     persist();
     render();
   },
-  // Items that aren't on a pay later account are only in the list.
-  openLater: d => {
-    if (d.id) return open('later', d.id);
-    ui.bills = 'later';
-    go('bills');
+  seeAccounts: () => {
+    ui.seenFrom = 'home';
+    go('accounts');
   },
+  openLater: d => open('later', d.id),
 };

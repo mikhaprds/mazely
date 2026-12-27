@@ -1,7 +1,8 @@
-// Categories and their subcategories. The list is a page inside Settings.
+// Categories and their subcategories. The list is a page opened from Settings
+// or Spending.
 import { esc } from '../ui/dom.js';
 import { commit, state, ui } from '../ui/state.js';
-import { render } from '../ui/router.js';
+import { go, render } from '../ui/router.js';
 import { splitIcon, splitNames } from '../ui/format.js';
 import { addCategory, byId, mainCats, parentOf, subsOf } from '../ui/lookups.js';
 import { catChip, iconBtn, svg } from '../ui/icons.js';
@@ -12,7 +13,8 @@ import { openForm } from '../ui/form.js';
 const TYPES = [['expense', 'Spending'], ['income', 'Income']];
 
 export function categoriesScreen() {
-  return `${subHeader('Categories', 'settings', 'Settings', iconBtn('plus', 'editCategory', '', 'Add a category'))}
+  const from = ui.catsFrom === 'spending' ? 'Spending' : 'Settings';
+  return `${subHeader('Categories', ui.catsFrom, from, iconBtn('plus', 'editCategory', '', 'Add a category'))}
     ${segmented('catType', TYPES, ui.cats)}
     <div class="card" style="margin-top:14px">${mainCats(ui.cats).map(categoryRow).join('')}</div>`;
 }
@@ -91,13 +93,17 @@ function removeCategory(c, subs) {
   const using = [...state.recurring, ...state.plans].filter(x => removed.some(r => r.id === x.categoryId));
   if (using.length) {
     const names = using.map(x => x.name).join(', ');
-    return show("Can't remove yet", `<p>${esc(c.name)} is still used by ${esc(names)}. Change ${using.length === 1 ? 'its' : 'their'} category in Bills first.</p>`);
+    return show("Can't remove yet", `<p>${esc(c.name)} is still used by ${esc(names)}. Change ${using.length === 1 ? 'its' : 'their'} category first.</p>`);
   }
   close();
   commit(() => { for (const r of removed) r.archived = true; }, `${c.name} removed. Past entries stay.`);
 }
 
 export const categoriesActions = {
+  categories: d => {
+    ui.catsFrom = d.id;
+    go('categories');
+  },
   catType: d => {
     ui.cats = d.id;
     render();

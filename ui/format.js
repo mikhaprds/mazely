@@ -67,10 +67,6 @@ export const dueFull = date => (isLate(date) ? `Due ${day(date)}, ${overdue(date
 
 // ---------- Words ----------
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-export function ordinal(n) {
-  const teen = n % 100 >= 11 && n % 100 <= 13;
-  return n + (teen ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-}
 // "Pickleball, Tennis" → ['Pickleball', 'Tennis']
 export const splitNames = text => [...new Set(text.split(',').map(x => x.trim()).filter(Boolean))];
 

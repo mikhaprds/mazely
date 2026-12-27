@@ -13,7 +13,7 @@ import { laterScreen } from '../screens/pay-later.js';
 import { settingsScreen } from '../screens/settings.js';
 import { categoriesScreen } from '../screens/categories.js';
 
-// Settings is inside Home, and Categories is inside Settings.
+// Settings is inside Home, and Categories is inside Settings or Spending.
 const DEPTH = { account: 1, later: 1, settings: 1, categories: 2 };
 // Pages without the bottom bar. The back arrow leaves them.
 const NO_NAV = ['settings', 'categories'];

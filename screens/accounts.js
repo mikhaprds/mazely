@@ -1,12 +1,12 @@
 // Accounts: the list, one account's details, and correcting a balance.
 import * as L from '../logic.js';
-import { $, esc, toast } from '../ui/dom.js';
+import { esc } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
 import { open } from '../ui/router.js';
-import { balanceMoney, day, dueFull, dueWhen, money, overdue, toInput } from '../ui/format.js';
+import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
 import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn, svg } from '../ui/icons.js';
-import { card, empty, row, section, subHeader, txRow } from '../ui/parts.js';
+import { card, empty, mergeInterest, row, section, subHeader, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { accountOptions, openForm } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
@@ -55,11 +55,7 @@ function feeRow(fee) {
 }
 
 // ---------- One account ----------
-const fact = (label, value, tone) => `<div><dt>${label}</dt><dd${tone ? ` class="${tone}"` : ''}>${value}</dd></div>`;
-const facts = list => `<dl class="card pad facts num">${list.join('')}</dl>`;
-function figure(a, label, amount, bad) {
-  return `<div class="figure"><span class="muted">${label}</span><b class="num ${bad ? 'bad' : ''}">${balanceMoney(amount)}</b><button type="button" class="btn sm soft" data-a="correct" data-id="${esc(a.id)}">Correct balance</button></div>`;
-}
+const figure = (label, amount, bad, under = '') => `<div class="figure"><span class="muted">${label}</span><b class="num ${bad ? 'bad' : ''}">${balanceMoney(amount)}</b>${under}</div>`;
 // What's owed on a card is its last statement plus what's on the next one so far.
 function cardDetails(a) {
   const info = L.cardInfo(state, a, today), { billed, remaining, owed } = info;
@@ -81,25 +77,19 @@ function cardDetails(a) {
   const pay = owed > 0 ? `<button type="button" class="btn wide" style="margin-top:14px" data-a="payCard" data-id="${esc(a.id)}">Mark as paid</button>` : '';
   // A monthly fee adds itself to every statement, so there's nothing to do about it.
   const fees = cardFees(a).filter(fee => !(fee.auto && fee.freq === 'monthly')).map(feeRow).join('');
-  return figure(a, owed < 0 ? 'You paid extra' : 'You owe', Math.abs(owed), false) + card(lines.join('')) + pay + (fees && section('Fees', card(fees)));
+  return figure(owed < 0 ? 'You paid extra' : 'You owe', Math.abs(owed), false) + card(lines.join('')) + pay + (fees && section('Fees', card(fees)));
 }
 function assetDetails(a, transactions) {
-  const balance = L.balance(state, a), top = figure(a, 'Balance', balance, balance < 0);
-  if (!a.interest?.on) return top;
-  const rate = a.interest.rates.at(-1), earned = transactions.filter(t => t.type === 'interest');
-  const thisMonth = earned.filter(t => t.date.startsWith(today.slice(0, 7)));
-  return top + facts([
-    fact('Interest this month', money(sum(thisMonth, t => t.amount), true), 'good'),
-    fact('All interest so far', money(sum(earned, t => t.amount), true), 'good'),
-    fact(`Rate, before ${rate.tax}% tax`, `${rate.rate}% a year`),
-    fact('Next credit', `${balanceMoney(L.dailyInterest(balance, rate), true)} at midnight`),
-  ]);
+  const balance = L.balance(state, a), month = today.slice(0, 7);
+  const earned = sum(transactions.filter(t => t.type === 'interest' && t.date.startsWith(month)), t => t.amount);
+  const interest = a.interest?.on ? `<span class="muted"><span class="num good">${money(earned, true)}</span> interest this month</span>` : '';
+  return figure('Balance', balance, balance < 0, interest);
 }
 export function accountScreen() {
   const a = byId('accounts', ui.id);
   const list = state.tx.filter(t => t.accountId === a.id || t.toAccountId === a.id).sort(newest);
   const details = isCard(a) ? cardDetails(a) : assetDetails(a, list);
-  const latest = list.slice(0, 40).map(t => txRow(t, { date: true, here: a.id })).join('');
+  const latest = mergeInterest(list).slice(0, 40).map(t => txRow(t, { date: true, here: a.id })).join('');
   const header = subHeader(esc(accName(a)), '', 'the last screen', iconBtn('edit', 'editAccount', a.id, 'Edit account'), 'back');
   return header + details + (latest ? section('Latest', card(latest)) : '');
 }
@@ -208,7 +198,7 @@ export function accountForm(a) {
       else if (earns(v)) saveInterest(account, v, !a);
       else if (account.interest) account.interest.on = false;
       if (!a) state.accounts.push(account);
-      else if (v.now !== values.now) correctBalance(a, v.now, isCard(a) && L.cardInfo(state, a, today).statement === today);
+      else if (v.now !== values.now) correctBalance(a, v.now, isCard(a) && L.cardInfo(state, a, today).statement === today && today);
     }, a ? 'Changes saved' : `${v.name} added`),
   });
 }
@@ -265,7 +255,7 @@ function removeAccount(a) {
   const using = [...state.recurring.filter(r => !fees.includes(r)), ...state.plans.filter(p => L.planInfo(state, p).left)].filter(x => x.accountId === a.id);
   if (using.length) {
     const names = using.map(x => x.name).join(', ');
-    return show("Can't remove yet", `<p>${esc(a.name)} is still used by ${esc(names)}. Move ${using.length === 1 ? 'it' : 'them'} to another account in Bills first.</p>`);
+    return show("Can't remove yet", `<p>${esc(a.name)} is still used by ${esc(names)}. Move ${using.length === 1 ? 'it' : 'them'} to another account first.</p>`);
   }
   close();
   if (ui.tab === 'account') ui.tab = ui.from;
@@ -277,10 +267,10 @@ function removeAccount(a) {
 }
 
 // ---------- Correcting a balance ----------
-// Makes an account land on the balance typed in. For cards, `statement` sets what
-// was billed on the last statement; otherwise it's everything owed right now.
+// Makes an account land on the balance typed in. For cards, `statement` is the date of the
+// statement it was billed on; without it, it's everything owed right now.
 function correctBalance(a, amount, statement) {
-  const date = statement ? L.cardInfo(state, a, today).statement : today;
+  const date = statement || today;
   if (statement) {
     const replaced = t => t.type === 'adjust' && t.endOfDay && t.accountId === a.id && t.date === date;
     state.tx = state.tx.filter(t => !replaced(t));
@@ -295,15 +285,18 @@ function correctBalance(a, amount, statement) {
   }));
 }
 // Some banks move a card's dates by a few days each month, so each statement can have its own.
+// The last statement's total can be corrected here too.
 function statementForm(a, month) {
-  const { statement, due } = L.cardCycle(a, month), usual = L.cardCycle({ ...a, dates: null }, month).statement;
+  const { statement, due, about } = L.cardCycle(a, month), usual = L.cardCycle({ ...a, dates: null }, month).statement;
   const fees = cardFees(a).filter(fee => fee.auto && fee.freq === 'monthly');
-  const save = (dates, message) => commit(() => L.setCardDates(state, a, month, dates, fees), message);
+  const setDates = dates => L.setCardDates(state, a, month, dates, fees), info = L.cardInfo(state, a, today);
+  const isLast = info.last.month === month;
   openForm({
     title: `${day(statement)} statement`,
-    values: { statement, due },
+    values: { statement, due, total: info.billed },
     fields: [
       [{ key: 'statement', label: 'Statement date', type: 'date' }, { key: 'due', label: 'Due date', type: 'date' }],
+      ...(isLast ? [{ key: 'total', label: 'Statement total', type: 'money', zeroOk: true, negativeOk: true }] : []),
     ],
     check(v) {
       if (Math.abs(L.diffDays(usual, v.statement)) > 10) return { statement: `Pick a date within 10 days of ${day(usual)}.` };
@@ -315,42 +308,14 @@ function statementForm(a, month) {
       ask: 'Reset?',
       run: () => {
         close();
-        save(null, 'Back to the usual days');
+        commit(() => setDates(null), 'Back to the usual days');
       },
     },
-    save: v => save({ statement: v.statement, due: v.due }, 'Dates saved'),
-  });
-}
-function correctionForm(a) {
-  const info = isCard(a) && L.cardInfo(state, a, today);
-  // On statement day, everything owed is what was billed, so there's one choice.
-  const canChoose = info && info.statement !== today;
-  const onStatement = v => info && (!canChoose || v.kind === 'statement');
-  const current = v => (!info ? L.balance(state, a) : onStatement(v) ? info.billed : info.owed);
-  openForm({
-    title: 'Correct balance',
-    values: { kind: 'now', target: current({ kind: 'now' }) },
-    focus: 'target',
-    fields: [
-      ...(canChoose ? [{ key: 'kind', label: 'What to correct', type: 'seg', hideLabel: true, options: [['now', 'Total owed now'], ['statement', 'Last statement']] }] : []),
-      { key: 'target', label: info ? 'Correct amount' : `What ${esc(a.name)} really has`, type: 'money', zeroOk: true, negativeOk: true, big: true },
-      { key: 'diff', type: 'html', html: '<p class="hint" id="diff" role="status"></p>' },
-    ],
-    onInput: (key, value, set) => { if (key === 'kind') set('target', toInput(current({ kind: value }))); },
-    refresh(typed) {
-      const target = L.parseMoney(typed.target || ''), diff = target === null ? 0 : target - current(typed);
-      if (!diff) {
-        $('#diff').textContent = 'Type the right amount, and the app records the difference.';
-        return;
-      }
-      let end = diff > 0 ? '' : ' off';
-      if (info) end = ` ${diff > 0 ? 'to' : 'off'} what you owe${onStatement(typed) ? ` on your ${day(info.statement)} statement` : ''}`;
-      $('#diff').textContent = `${diff > 0 ? 'Adds' : 'Takes'} ${money(Math.abs(diff))}${end}. This won't count as spending or income.`;
-    },
-    save(v) {
-      if (v.target === current(v)) return toast('Nothing to correct');
-      commit(() => correctBalance(a, v.target, onStatement(v)), 'Balance corrected');
-    },
+    save: v => commit(() => {
+      // Saving a guess makes it the real date.
+      if (about || v.statement !== statement || v.due !== due) setDates({ statement: v.statement, due: v.due });
+      if (isLast && v.total !== info.billed && v.statement <= today) correctBalance(a, v.total, v.statement);
+    }, 'Changes saved'),
   });
 }
 // Changes a correction that was made before.
@@ -380,7 +345,6 @@ export function editCorrection(tx) {
 export const accountActions = {
   account: d => open('account', d.id),
   editAccount: d => accountForm(d.id && byId('accounts', d.id)),
-  correct: d => correctionForm(byId('accounts', d.id)),
   // The id is the statement's month followed by the card's id.
   statement: d => statementForm(byId('accounts', d.id.slice(7)), d.id.slice(0, 7)),
 };

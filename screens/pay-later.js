@@ -97,7 +97,7 @@ function showPlan(plan) {
     const days = L.diffDays(today, info.next), date = days <= 14 ? ` (${day(info.next)})` : '';
     next = `<p style="text-align:center;margin-bottom:16px">Next payment is ${isLate(info.next) ? `<b class="bad">${overdue(info.next)}</b>` : `due <b>${when(info.next)}</b>`}${date}.</p>`;
   }
-  const pay = info.left ? `<button type="button" class="btn" data-a="payPlan" data-id="${esc(plan.id)}">Mark ${money(plan.amount)} paid</button>` : '';
+  const pay = info.left ? `<button type="button" class="btn" data-a="payPlan" data-id="${esc(plan.id)}">Mark as paid</button>` : '';
   show(bought, `${top}${next}<div class="btns">${pay}</div>`, { edit: ['editPlan', plan.id] });
 }
 
@@ -225,17 +225,28 @@ function payForm(provider, end) {
     },
   });
 }
-function payOne(plan) {
-  const isLast = L.planInfo(state, plan).left === 1;
-  close();
-  commit(() => state.tx.push({ ...L.planTx(plan, today), time: timeFor(today) }), isLast ? 'Last payment done 🎉' : 'Payment saved');
+// Pays one item's next payment.
+function payOneForm(plan) {
+  openForm({
+    title: splitPlan(plan)[1],
+    values: { date: today, accountId: plan.accountId },
+    fields: [
+      { key: 'total', type: 'html', html: `<div class="figure"><span class="muted">You paid</span><b class="num">${money(plan.amount)}</b></div>` },
+      { key: 'accountId', label: 'Paid from', type: 'pills', options: accountOptions(accounts()) },
+      { key: 'date', label: 'Date', type: 'date', max: today },
+    ],
+    save(v) {
+      const isLast = L.planInfo(state, plan).left === 1;
+      commit(() => state.tx.push({ ...L.planTx(plan, v.date), accountId: v.accountId, time: timeFor(v.date) }), isLast ? 'Last payment done 🎉' : 'Payment saved');
+    },
+  });
 }
 
 export const payLaterActions = {
   plan: d => showPlan(byId('plans', d.id)),
   editPlan: d => planForm(d.id && byId('plans', d.id)),
   addItem: d => planForm(null, d.id),
-  payPlan: d => payOne(byId('plans', d.id)),
+  payPlan: d => payOneForm(byId('plans', d.id)),
   // The id is the bill's last day followed by the account, like "2026-12-31SPayLater".
   payLater: d => payForm(d.id.slice(10), d.id.slice(0, 10)),
 };

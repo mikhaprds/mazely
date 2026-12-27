@@ -6,7 +6,8 @@ import { go, render } from '../ui/router.js';
 import { money, monthYear, plural, shortMoney, shortMonth, shortMonthYear, toInput } from '../ui/format.js';
 import { accName, accOf, byId, catOf, newest, parentOf, sum } from '../ui/lookups.js';
 import { catChip, iconBtn, iconOf, iconSrc, ring, svg } from '../ui/icons.js';
-import { openArrow, byDay, card, empty, section, segmented } from '../ui/parts.js';
+import { openArrow, byDay, card, empty, mergeInterest, section, segmented } from '../ui/parts.js';
+import { incomeSection } from './recurring.js';
 
 export function spendingScreen() {
   const tabs = segmented('view', [['summary', 'Summary'], ['all', 'Transactions']], ui.view);
@@ -19,7 +20,8 @@ function summary() {
   const figure = (label, amount) => `<div><span>${label}</span><b>${money(amount)}</b></div>`;
   return `<div class="period"><button class="icon-btn" data-a="shift" data-id="-1" aria-label="Earlier">${svg('left')}</button><span>${monthYear(month.start)}</span><button class="icon-btn" data-a="shift" data-id="1" aria-label="Later" ${month.end >= today ? 'disabled' : ''}>${svg('right')}</button></div>
     <div class="card pad">${monthBars(month)}<div class="two num figures">${figure('Spent', totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
-    ${section('By category', totals.spent ? categoryList(totals, month) : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.'), iconBtn('edit', 'categories', '', 'Edit categories'))}`;
+    ${section('By category', totals.spent ? categoryList(totals, month) : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.'), iconBtn('edit', 'categories', 'spending', 'Edit categories'))}
+    ${month.end >= today ? incomeSection() : ''}`;
 }
 // Six months ending at the current one, or at the chosen one if it's older.
 function monthBars(chosen) {
@@ -124,19 +126,6 @@ function matchesSearch(t, text) {
     byId('debts', t.debtId)?.person,
   ];
   return words.some(word => word && String(word).toLowerCase().includes(text));
-}
-// Daily interest is one entry per account each month, on the latest day it was
-// added, so it doesn't bury everything else.
-function mergeInterest(list) {
-  const merged = {}, out = [];
-  for (const t of list) {
-    if (t.type !== 'interest') { out.push(t); continue; }
-    const key = t.date.slice(0, 7) + '|' + t.accountId;
-    if (!merged[key]) out.push(merged[key] = { ...t, amount: 0, days: 0 });
-    merged[key].amount += t.amount;
-    merged[key].days++;
-  }
-  return out;
 }
 function foundTotals(list) {
   const total = (...types) => sum(list, t => (types.includes(t.type) ? t.amount : 0));

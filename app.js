@@ -31,6 +31,7 @@ import { settingsActions } from './screens/settings.js';
 // A button says what it does with data-a="name", and which item with data-id.
 const actions = {
   tab: d => {
+    ui.seenFrom = '';
     // Another tab opens where you left it. Tapping the one you're on goes to the top,
     // then starts it over.
     if (d.id !== ui.tab) {
