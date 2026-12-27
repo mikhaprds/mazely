@@ -6,11 +6,12 @@ export const iconPage = $('#icon-page');
 
 const toastEl = $('#toast');
 let toastTimer;
+// It stays long enough to tap Undo, or to read a longer one.
 export function toast(message, canUndo) {
   toastEl.innerHTML = `<span>${esc(message)}</span>${canUndo ? '<button data-a="undo">Undo</button>' : ''}`;
   toastEl.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('on'), canUndo ? 6000 : 3000);
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), canUndo || message.length > 40 ? 4000 : 2500);
 }
 
 // A tap puts the message away.

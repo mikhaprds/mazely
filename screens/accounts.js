@@ -5,13 +5,14 @@ import { commit, state, today, ui } from '../ui/state.js';
 import { open, render } from '../ui/router.js';
 import { lineChart } from '../ui/charts.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
-import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
-import { accChip, BANKS, iconBtn, svg } from '../ui/icons.js';
-import { card, details, empty, figure, mergeInterest, muted, payWithLine, row, section, subHeader, track, txRow } from '../ui/parts.js';
+import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, isCardPlan, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
+import { accChip, BANKS, iconBtn, ring, svg } from '../ui/icons.js';
+import { accLabel, card, details, empty, figure, mergeInterest, muted, row, section, subHeader, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { chooseUsual, openForm, payWith } from '../ui/form.js';
+import { openForm, payWith, USUAL_PAY } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
 import { incomeSection } from './recurring.js';
+import { itemRow } from './pay-later.js';
 
 const isCard = a => a.type === 'card';
 
@@ -30,16 +31,16 @@ export function accountRow(a) {
 }
 
 function accountTile(a) {
-  const tile = (amount, tone, under = '') => `<button type="button" class="card tile account" data-a="account" data-id="${esc(a.id)}">${accChip(a)}<b>${esc(a.name)}</b><span class="sum num ${tone}">${balanceMoney(amount)}</span>${under}</button>`;
+  const tile = (amount, tone, under = '', icon = accChip(a)) => `<button type="button" class="card tile account" data-a="account" data-id="${esc(a.id)}">${icon}<b>${esc(a.name)}</b><span class="sum num ${tone}">${balanceMoney(amount)}</span>${under}</button>`;
   if (!isCard(a)) {
     const balance = L.balance(state, a);
     return tile(balance, balance < 0 ? 'bad' : '');
   }
   const { available, owed } = L.cardInfo(state, a, today);
   if (available == null) return tile(owed, '', muted('owed'));
-  // The bar is how much is used. It would give the amount away while balances are hidden.
-  const used = state.settings.hide ? 0 : owed / a.limit * 100;
-  return tile(available, available < 0 ? 'bad' : '', muted(`left of ${money(a.limit)}`) + track(used));
+  // The ring is how much is used. It would give the amount away while balances are hidden.
+  const icon = state.settings.hide ? accChip(a) : ring(accChip(a), Math.max(0, owed / a.limit), { label: 'used' });
+  return tile(available, available < 0 ? 'bad' : '', muted(`left of ${money(a.limit)}`), icon);
 }
 const accountTiles = list => `<div class="tiles">${list.map(accountTile).join('')}</div>`;
 
@@ -83,27 +84,35 @@ function feeRow(fee) {
 // What's owed on a card is its last statement plus what's on the next one so far.
 function cardDetails(a) {
   const info = L.cardInfo(state, a, today), { billed, remaining, owed } = info;
-  // Tapping a statement sets its real dates.
+  // Tapping a statement sets its real dates and total. The rest is changed with the pencil at the top.
   const statement = (cycle, rest) => ({
     action: 'statement',
     id: cycle.month + a.id,
-    label: `${cycle.about ? 'Around ' : ''}${day(cycle.statement)} statement${svg('edit')}`,
+    label: `${cycle.about ? 'Around ' : ''}${day(cycle.statement)} statement${svg('right')}`,
     note: `Due ${cycle.about ? 'around ' : ''}${day(cycle.due)}`,
     ...rest,
   });
   const late = info.status === 'overdue', paid = billed - remaining;
+  // A monthly fee adds itself to every statement. Others wait to be marked as charged, under "Fees".
+  const addsItself = fee => fee.auto && fee.freq === 'monthly';
   const lines = details([
-    accounts(isAsset).length && payWithLine('cardAccount', a.id, payFrom(a)),
+    payFrom(a) && { label: USUAL_PAY, value: accLabel(payFrom(a)) },
     statement(info.last, remaining
       ? { value: balanceMoney(remaining), under: paid > 0 && `${balanceMoney(paid)} paid`, ...(late && { note: dueFull(info.due), tone: 'bad' }) }
       : { value: billed > 0 ? 'Paid' : 'Nothing due', under: billed > 0 && balanceMoney(billed) }),
     statement(info.next, { value: balanceMoney(Math.max(0, info.unbilled)), under: 'so far' }),
+    ...cardFees(a).filter(addsItself).map(fee => ({ label: 'Monthly fee', note: `Added on ${day(fee.next)}`, value: money(fee.amount) })),
     info.available != null && { label: 'Credit left', note: `Limit ${money(a.limit)}`, value: balanceMoney(info.available) },
   ]);
   const pay = owed > 0 ? `<button type="button" class="btn wide" data-a="payCard" data-id="${esc(a.id)}">Mark as paid</button>` : '';
-  // A monthly fee adds itself to every statement, so there's nothing to do about it.
-  const fees = cardFees(a).filter(fee => !(fee.auto && fee.freq === 'monthly')).map(feeRow).join('');
-  return figure(balanceMoney(Math.abs(owed)), muted(owed < 0 ? 'You paid extra' : 'You owe')) + lines + pay + (fees && section('Fees', card(fees)));
+  const fees = cardFees(a).filter(fee => !addsItself(fee)).map(feeRow).join('');
+  return figure(balanceMoney(Math.abs(owed)), muted(owed < 0 ? 'You paid extra' : 'You owe')) + lines + pay + (fees && section('Fees', card(fees))) + installments(a);
+}
+// What's being paid in installments with this card, in the order they're due.
+function installments(a) {
+  const rows = state.plans.filter(plan => plan.accountId === a.id && isCardPlan(plan)).map(plan => ({ plan, info: L.planInfo(state, plan) }))
+    .filter(x => x.info.left).sort((x, y) => (x.info.next < y.info.next ? -1 : 1)).map(x => itemRow(x, true)).join('');
+  return rows && section('Installments', card(rows));
 }
 function assetDetails(a, transactions) {
   const balance = L.balance(state, a), top = figure(balance < 0 ? `<span class="bad">${balanceMoney(balance)}</span>` : balanceMoney(balance), muted('Balance'));
@@ -169,7 +178,7 @@ export function accountForm(a) {
   const now = { ...balance, key: 'now', label: a && isCard(a) ? 'You owe' : 'Balance' };
   // Entries dated before today don't change it.
   const opening = { ...balance, key: 'opening', label: 'Balance', showIf: v => !forCard(v) };
-  const payFromField = payWith(own, { key: 'payFrom', optional: !!a, showIf: forCard });
+  const payFromField = payWith(own, { key: 'payFrom', label: USUAL_PAY, optional: !!a, showIf: forCard });
   const openingDebt = [
     { key: 'openDue', label: 'Last statement', type: 'money', zeroOk: true, placeholder: '0 if paid', showIf: forCard },
     { key: 'openUnbilled', label: 'Unbilled since then', type: 'money', zeroOk: true, placeholder: '0 if none', showIf: forCard },
@@ -393,14 +402,6 @@ export function editCorrection(tx) {
 }
 
 export const accountActions = {
-  cardAccount: d => {
-    const card = byId('accounts', d.id);
-    chooseUsual({
-      list: accounts(isAsset),
-      accountId: payFrom(card)?.id,
-      save: accountId => commit(() => { card.payFrom = accountId; }, 'Changes saved'),
-    });
-  },
   account: d => open('account', d.id),
   chartDays: d => {
     ui.chartDays = +d.id;

@@ -1269,7 +1269,6 @@ input:focus-visible + .switch {
 }
 
 /* The names here differ a lot in length, so each tab is as wide as its name needs. */
-.seg [data-a=bills],
 .seg [data-a=view] {
   flex: 1 1 auto;
 }
@@ -2626,8 +2625,16 @@ section:has([data-a=seeAccounts]) + .tiles {
   white-space: nowrap;
 }
 
-.tile.account .track {
-  margin-bottom: 4px;
+/* The ring is drawn 4px outside its box. This lines its edge up with the name. */
+.tile.account .ring {
+  align-self: flex-start;
+  margin: 4px 4px 12px;
+}
+
+.tile.account .ring .chip {
+  width: 28px;
+  height: 28px;
+  margin: 0;
 }
 
 /* A budget or a goal: its progress is under the whole row. */
@@ -3006,6 +3013,53 @@ section:has([data-a=seeAccounts]) + .tiles {
   margin-top: -8px;
 }
 
+/* Bills: a filter for each kind */
+.kinds {
+  margin-top: 0;
+}
+
+.kinds + section {
+  margin-top: 16px;
+}
+
+.kinds button {
+  padding: 0 16px;
+  background: var(--fill);
+}
+
+.kinds [aria-pressed=true] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* The card something is charged to, where the others have a button */
+.on-card {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 64px;
+  pointer-events: none;
+}
+
+.on-card .chip {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 12px;
+}
+
+.on-card .chip img {
+  border-radius: 50%;
+}
+
+.on-card .badge {
+  display: none;
+}
+
+section + .btn[data-a=moreBills] {
+  margin-top: 16px;
+}
+
 /* Bills: the two amounts at the top */
 .to-pay {
   margin-top: 16px;
@@ -3071,12 +3125,12 @@ section:has([data-a=seeAccounts]) + .tiles {
   position: fixed;
   left: 16px;
   right: 84px; /* beside the plus button */
-  bottom: calc(var(--dock-gap) + 72px);
+  bottom: calc(var(--dock-gap) + 78px); /* centered on it */
   max-width: 380px;
   margin: 0 auto;
   border: 0;
-  padding: 8px 8px 8px 16px;
-  min-height: 56px;
+  padding: 4px 4px 4px 16px;
+  min-height: 44px;
   border-radius: var(--r);
   background: var(--toast);
   color: #ffffff;
@@ -3108,7 +3162,8 @@ body:has(#nav[hidden]) #toast {
 #toast button {
   color: #ddd2c7;
   font-weight: 600;
-  min-height: 40px;
+  min-height: 44px;
+  margin: -4px 0;
   padding: 0 16px;
 }
 

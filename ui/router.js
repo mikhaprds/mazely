@@ -49,6 +49,9 @@ export function render() {
   if (OPENED[ui.tab] && !OPENED[ui.tab](ui.id)) ui.tab = ui.from;
   applyTheme(state.settings.theme);
   view.innerHTML = screens[ui.tab]();
+  // Bills: the filter that's on stays in view.
+  const kind = view.querySelector('.kinds [aria-pressed=true]'), line = kind?.parentNode;
+  if (kind) line.scrollLeft = kind.offsetLeft - line.offsetLeft - (line.clientWidth - kind.offsetWidth) / 2;
   const page = OPENED[ui.tab] ? ui.from : ui.tab, current = DEPTH[page] ? 'home' : page;
   const tab = (id, label) => (current === id
     ? `<button data-a="tab" data-id="${id}" aria-current="page">${solidSvg(id)}${label}</button>`

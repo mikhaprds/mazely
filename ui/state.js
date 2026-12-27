@@ -25,6 +25,7 @@ export const ui = {
   view: 'summary', // Summary: 'summary' for the overview, or 'all' transactions
   pageFrom: 'home', // what opened Budgets or Goals, to go back to
   bills: 'due', // which part of Bills is open
+  allBills: false, // Bills: whether all of them show, or just the next few
   utangFirst: '', // Utang: 'owed' to list what you lent first
   span: 'month', // the overview: 'month' or 'day'
   day: '', // the day chosen there. Empty means today

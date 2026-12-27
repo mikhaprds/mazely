@@ -3,7 +3,7 @@ import * as L from '../logic.js';
 import { esc } from './dom.js';
 import { state, today } from './state.js';
 import { day, dueFull, money, overdue, plural, weekday, when } from './format.js';
-import { accName, accOf, byId, catOf, isCardFee, nameOf, parentOf, providerOf, splitPlan, sum } from './lookups.js';
+import { accName, accOf, byId, catOf, isCardFee, isCardPlan, nameOf, parentOf, providerOf, splitPlan, sum } from './lookups.js';
 import { accChip, catChip, colorOf, dueChip, emoji, iconBtn, iconOf, iconSrc, svg, tint } from './icons.js';
 
 // ---------- Basics ----------
@@ -44,15 +44,13 @@ export function details(lines) {
   return `<div class="card details">${lines.filter(Boolean).map(line).join('')}</div>`;
 }
 export const accLabel = a => accChip(a) + esc(accName(a));
-// The usual account something is paid with. Tapping it chooses another.
-export const payWithLine = (action, id, account, label = 'Pay with') => ({ action, id, label: label + svg('edit'), value: account ? accLabel(account) : 'Choose' });
 
 // ---------- Badges ----------
 export const withIcon = c => (iconSrc(iconOf(c)) ? `${catChip(c)}<span>${esc(c.name)}</span>` : `<span class="mini">${esc(iconOf(c))}</span><span>${esc(c.name)}</span>`);
 export const accTag = a => `<span class="tag tinted" ${tint(colorOf(a))}>${accChip(a)}<span>${esc(accName(a))}</span></span>`;
 
 // A row with a button between its icon and its name.
-const withButton = (line, button) => `<div class="and-icon">${line}${button}</div>`;
+export const withButton = (line, button) => `<div class="and-icon">${line}${button}</div>`;
 
 // ---------- Transactions ----------
 // Rows stay short: the icon is the main category, a badge has the subcategory, and
@@ -171,8 +169,8 @@ export const dueNow = need => (need.length ? section('Due now', card(joinLater(n
 export function dueRow(due, note = day(due.date)) {
   const late = due.date < today && !due.income;
   // Anything on a pay later account opens that account's page.
-  const provider = due.kind === 'later' ? due.name : due.kind === 'plan' && providerOf(byId('plans', due.id));
-  return row({ action: OPEN_ACTION[provider ? 'later' : due.kind], id: provider || due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount), late });
+  const provider = due.kind === 'later' ? due.name : due.kind === 'plan' && !isCardPlan(byId('plans', due.id)) && providerOf(byId('plans', due.id));
+  return row({ action: OPEN_ACTION[provider ? 'later' : due.kind], id: provider || due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount), small: due.small, late });
 }
 // Installments on the same pay later account are paid together, so they show as
 // one bill: per due date, or all in one if they're due now.

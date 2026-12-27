@@ -49,15 +49,16 @@ export const fieldBox = key => sheet.querySelector(`[data-f="${key}"]`);
 
 // ---------- Options for account fields ----------
 export const accountOptions = list => list.map(a => [a.id, accName(a), accChip(a)]);
-// What a bill, a pay later account, or a credit card is paid with. Each has a usual one, and
-// every payment starts with it but can use another.
+// What a bill, a pay later account, or a credit card is paid with. Each has a usual one, and every
+// payment starts with it but can use another. It's "Pay with" only when paying.
+export const USUAL_PAY = 'Usually paid with';
 export const payWith = (list, more) => ({ key: 'accountId', label: 'Pay with', type: 'pills', options: accountOptions(list), ...more });
 // Changes the usual one.
-export function chooseUsual({ label = 'Pay with', list, accountId, save }) {
+export function chooseUsual({ list, accountId, save }) {
   openForm({
-    title: label,
+    title: USUAL_PAY,
     values: { accountId },
-    fields: [payWith(list, { label, hideLabel: true, hint: 'This is the usual one. You can pick another each time.' })],
+    fields: [payWith(list, { label: USUAL_PAY, hideLabel: true, hint: 'You can pick another each time.' })],
     save: v => save(v.accountId),
   });
 }

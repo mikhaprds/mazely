@@ -4,7 +4,7 @@ import * as L from '../logic.js';
 import { state, today, ui } from '../ui/state.js';
 import { go } from '../ui/router.js';
 import { money } from '../ui/format.js';
-import { isCardFee, sum } from '../ui/lookups.js';
+import { accounts, cardFees, isAsset, isCardFee, sum } from '../ui/lookups.js';
 import { emoji, svg } from '../ui/icons.js';
 import { joinLater } from '../ui/parts.js';
 
@@ -13,19 +13,25 @@ const asDue = r => ({ kind: 'recurring', id: r.id, name: r.name, date: r.next, a
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
 // Charged to a credit card, so it's paid as part of that card's bill. One-time ones still wait to
-// be marked as paid. A card's own fee counts by itself until the day it's charged. From then on
-// it's in the card's bill, and what's left here is the next one.
+// be marked as paid.
 export const inCardBill = r => L.onCard(state, r) && r.freq !== 'once' && !isCardFee(r);
-// Everything not paid yet: late, and due in the next 30 days. Installments on one pay later
-// account are one bill.
+// Each card's next bill, before its statement comes, with the card's fee.
+export const nextCardBills = () => accounts(a => !isAsset(a))
+  .map(a => ({ a, ...L.nextCardBill(state, a, today, cardFees(a)) }))
+  .filter(({ amount }) => amount > 0)
+  .map(({ a, info, amount }) => ({ kind: 'card', id: a.id, name: a.name, date: info.next.due, about: info.next.about, amount }));
+
+// Everything not paid yet: late, due in the next 30 days, and on each card so far. Installments
+// on one pay later account are one bill. A card's fee is only on that card, and in its next bill.
 export function unpaid() {
-  const end = L.addDays(today, DAYS);
-  const bills = state.recurring.filter(r => r.next <= end && r.type === 'expense' && !inCardBill(r)).map(asDue);
+  const end = L.addDays(today, DAYS), next = nextCardBills();
+  const bills = state.recurring.filter(r => r.type === 'expense' && !inCardBill(r) && !isCardFee(r));
   const others = L.upcoming(state, today, end).filter(due => due.kind !== 'recurring' && !due.charged);
-  const all = [...bills, ...others, ...L.cardBills(state, today)];
+  const all = [...bills.filter(r => r.next <= end).map(asDue), ...others, ...L.cardBills(state, today)];
   return {
     overdue: joinLater(all.filter(x => x.date < today), true).sort(byDate),
-    upcoming: joinLater(all.filter(x => x.date >= today && x.date <= end)).sort(byDate),
+    upcoming: [...joinLater(all.filter(x => x.date >= today && x.date <= end)), ...next].sort(byDate),
+    later: bills.filter(r => r.next > end).map(asDue).sort(byDate),
   };
 }
 const total = list => sum(list, x => x.amount);
@@ -37,7 +43,7 @@ export const isTileShown = id => !(state.settings.hiddenTiles || []).includes(id
 
 export function tiles() {
   const { recurring, plans, debts } = state;
-  if (!recurring.length && !plans.length && !debts.length && !L.cardBills(state, today).length) return '';
+  if (!recurring.length && !plans.length && !debts.length && !L.cardBills(state, today).length && !nextCardBills().length) return '';
   const shown = TILES.filter(([id]) => isTileShown(id));
   if (!shown.length) return '';
   const { overdue, upcoming } = unpaid();
@@ -51,7 +57,7 @@ export function tiles() {
 
 export const upcomingActions = {
   dues: () => {
-    ui.bills = 'due';
+    Object.assign(ui, { bills: 'due', allBills: false });
     go('bills');
   },
   utang: d => {

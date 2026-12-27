@@ -81,4 +81,6 @@ export function splitPlan(plan) {
   return known ? [known, after[0].toUpperCase() + after.slice(1)] : ['', plan.name];
 }
 export const providerOf = plan => splitPlan(plan)[0];
+// An installment on a credit card is paid with that card's bill, so it's with the card and not in Pay later.
+export const isCardPlan = plan => providerOf(plan) === 'Card installment' && accOf(plan.accountId).type === 'card';
 export const providersInUse = () => [...new Set(state.plans.map(providerOf).filter(Boolean))];

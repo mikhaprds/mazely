@@ -5,9 +5,9 @@ import { commit, state, today, ui } from '../ui/state.js';
 import { day, dueWhen, isLate, money, overdue, plural } from '../ui/format.js';
 import { accName, accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor } from '../ui/lookups.js';
 import { catChip, iconBtn, svg } from '../ui/icons.js';
-import { accLabel, accTag, card, details, doneTag, dueStatus, empty, figure, muted, payWithLine, row, section } from '../ui/parts.js';
+import { accLabel, accTag, card, details, doneTag, dueStatus, empty, figure, muted, row, section } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { chooseUsual, fieldBox, openForm, payWith, typedValues } from '../ui/form.js';
+import { fieldBox, openForm, payWith, typedValues, USUAL_PAY } from '../ui/form.js';
 import { accountForm, dayOfMonth } from './accounts.js';
 import { addDebt, debtFields } from './utang.js';
 
@@ -64,6 +64,8 @@ export function subscriptionsTab() {
 }
 
 const accountWord = r => (isIncome(r) ? 'Goes to' : isCardFee(r) ? 'Charged to' : 'Pay with');
+// The same, where it's what's used unless another is picked when paying.
+const usualWord = r => (accountWord(r) === 'Pay with' ? USUAL_PAY : accountWord(r));
 // The amount and whether it's paid come first, then the details. Once it's paid, the amount
 // is what was really paid.
 function showBill(r) {
@@ -72,8 +74,7 @@ function showBill(r) {
   let status = income ? muted(`Expected ${dueWhen(r.next)}`) : dueStatus(r.next);
   if (paid) status = doneTag(`${doneWord(r)} ${day(paid.date)}${income || fee ? '' : ` with ${esc(accName(accOf(paid.accountId)))}`}`);
   const top = figure(money(amount), status) + details([
-    // A card's fee always goes on that card.
-    fee ? { label: accountWord(r), value: accLabel(usual) } : payWithLine('billAccount', r.id, usual, accountWord(r)),
+    { label: usualWord(r), value: accLabel(usual) },
     paid && { label: income ? 'Next' : 'Next payment', value: day(r.next) + (L.amountOn(r) === amount ? '' : `, ${money(L.amountOn(r))}`) },
     r.leaves?.length && { label: 'Usual pay', value: money(r.amount) },
     ...(r.leaves || []).map(l => ({ action: 'editLeave', id: `${r.id}|${l.id}`, label: 'Unpaid leave' + svg('edit'), note: `From the pay on ${day(l.date > r.next ? l.date : r.next)}`, value: money(-l.amount), under: plural(l.days, 'day') })),
@@ -173,13 +174,13 @@ function recurringForm(r, kind = 'expense') {
       [dayOfMonth('payA', 'First payday', onPaydays), dayOfMonth('payB', 'Second payday', onPaydays)],
       { key: 'next', label: 'Next date', type: 'date', showIf: repeats },
       { key: 'auto', label: 'On that date', type: 'seg', options: [['yes', 'Log it for me'], ['no', 'Ask me first']], hint: 'Ask first is best for bills that change, like Meralco or Maynilad.', showIf: repeats },
-      payWith(all, { showIf: repeats }),
+      payWith(all, { label: USUAL_PAY, showIf: repeats }),
       { key: 'cat', label: 'Category', type: 'category', kind: 'expense', showIf: v => v.type === 'expense' },
       { key: 'catIn', label: 'Category', type: 'category', kind: 'income', showIf: isIncome },
       account,
       note,
     ],
-    refresh(typed) { fieldBox('accountId').querySelector('legend').textContent = isIncome(typed) ? 'Goes to' : 'Pay with'; },
+    refresh(typed) { fieldBox('accountId').querySelector('legend').textContent = isIncome(typed) ? 'Goes to' : r && isCardFee(r) ? 'Charged to' : USUAL_PAY; },
     onInput(key, value, set) {
       const chosen = key === 'freq' && value === 'payday' && !r, typed = typedValues(), days = [+typed.payA, +typed.payB];
       if (!(chosen || key === 'payA' || key === 'payB') || !canBePaydays(...days)) return;
@@ -194,7 +195,7 @@ function recurringForm(r, kind = 'expense') {
       v.type ||= kind;
       // The list it's in is what shows next. All has no subscriptions charged to a card.
       const inSubs = isSubscription({ type: v.type, categoryId: v.cat }) && (ui.bills === 'subs' || L.onCard(state, v));
-      if (!r && !isIncome(v)) ui.bills = isUtang(v) ? 'utang' : inSubs ? 'subs' : 'due';
+      if (!r && !isIncome(v)) ui.bills = isUtang(v) ? 'utang' : inSubs ? 'subs' : ui.bills === 'other' ? 'other' : 'due';
       return isUtang(v) ? addDebt({ ...v, accountId: v.debtAccount }) : saveRecurring(v);
     },
   });
@@ -246,18 +247,6 @@ const moveToNext = r => L.moveOn(r, state.settings.paydays);
 
 export const recurringActions = {
   bill: d => showBill(byId('recurring', d.id)),
-  billAccount: d => {
-    const r = byId('recurring', d.id);
-    chooseUsual({
-      label: accountWord(r),
-      list: accounts(),
-      accountId: r.accountId,
-      save(accountId) {
-        commit(() => { r.accountId = accountId; });
-        showBill(r);
-      },
-    });
-  },
   addLeave: d => leaveForm(byId('recurring', d.id)),
   editLeave: d => {
     const [id, leave] = d.id.split('|'), r = byId('recurring', id);

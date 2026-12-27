@@ -224,6 +224,14 @@ export function cardInfo(state, a, today) {
   };
 }
 
+// A card's bill that hasn't come yet: what's on it so far, and the card's own `fees` that will
+// be added by then. A late fee isn't marked as charged yet, so it still counts.
+export function nextCardBill(state, a, today, fees = []) {
+  const info = cardInfo(state, a, today), { next, unbilled } = info;
+  const coming = fees.filter(r => r.next <= next.statement);
+  return { info, amount: Math.max(0, unbilled + coming.reduce((all, r) => all + r.amount, 0)) };
+}
+
 // ---------- Recurring ----------
 // Something that happens only once has no next date. It leaves the list once it's paid.
 const NEVER = '9999-12-31';

@@ -2,9 +2,9 @@
 // lent, borrowed, collected, or paid back is added here too, and goes to Utang.
 import * as L from '../logic.js';
 import { $, esc, sheet, toast } from '../ui/dom.js';
-import { commit, forgetUndo, persist, state, today } from '../ui/state.js';
+import { commit, forgetUndo, persist, state, today, ui } from '../ui/state.js';
 import { day, groupDigits, money, toInput } from '../ui/format.js';
-import { accounts, accOf, byId, catOf, isAsset, nameOf, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
+import { accOf, accounts, byId, cardFees, catOf, isAsset, nameOf, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
 import { catChip, emoji, iconChip, iconOf, laterChip, svg } from '../ui/icons.js';
 import { close, reveal } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
@@ -368,10 +368,11 @@ function payCard(card) {
     accountForm();
     return toast('Add the account you pay from first.');
   }
-  const { remaining, owed } = L.cardInfo(state, card, today);
+  // In Bills, a card's next bill already has its fee. On the card's page, it's only what's owed now.
+  const { info: { remaining, owed }, amount } = L.nextCardBill(state, card, today, cardFees(card));
   openForm({
     title: `${card.name} bill`,
-    values: { amount: remaining || owed, accountId: (payFrom(card) || own[0]).id, date: today },
+    values: { amount: remaining || (ui.tab === 'bills' ? amount : owed), accountId: (payFrom(card) || own[0]).id, date: today },
     focus: 'amount',
     fields: [
       { key: 'amount', label: 'Amount paid', type: 'money', required: true, big: true },
