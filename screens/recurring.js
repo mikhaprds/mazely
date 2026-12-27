@@ -3,8 +3,8 @@ import * as L from '../logic.js';
 import { esc, toast } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
 import { day, dueFull, dueWhen, isLate, money, overdue } from '../ui/format.js';
-import { accName, accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor } from '../ui/lookups.js';
-import { catChip, svg } from '../ui/icons.js';
+import { accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor } from '../ui/lookups.js';
+import { accChip, catChip, svg } from '../ui/icons.js';
 import { card, empty, row, section } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { accountOptions, openForm } from '../ui/form.js';
@@ -62,14 +62,14 @@ export function subscriptionsTab() {
 
 function showBill(r) {
   const income = isIncome(r), paid = L.settledBy(state, r, today), id = esc(r.id), word = doneWord(r).toLowerCase();
+  const account = accOf(r.accountId), how = income ? 'Goes to' : isAsset(account) ? 'Paid from' : 'Charged to';
   const status = paid ? `<p class="settled">${doneTag(`${doneWord(r)} ${day(paid.date)}`)}</p>` : '';
   const due = income ? `Expected ${dueWhen(r.next)}` : dueFull(r.next);
-  const top = `<div class="figure"><span class="muted ${late(r) ? 'bad' : ''}">${paid ? `Next ${dueWhen(r.next)}` : due}</span><b class="num">${money(r.amount)}</b><span class="muted">${REPEATS[r.freq]}, ${income ? 'to' : 'from'} ${esc(accName(accOf(r.accountId)))}</span></div>`;
-  const auto = r.auto ? `<p class="muted center">Added by itself on ${day(r.next)}.</p>` : '';
-  // Before its date, the button says which one it's for, so nothing is paid twice.
-  const mark = `<button type="button" class="btn wide ${r.auto || paid ? 'soft' : ''}" data-a="confirm" data-id="${id}">Mark ${r.next > today ? day(r.next) + ' ' : ''}as ${word}</button>`;
+  const top = `<div class="figure"><span class="muted ${late(r) ? 'bad' : ''}">${paid ? `Next ${dueWhen(r.next)}` : due}</span><b class="num">${money(r.amount)}</b><span class="muted">${REPEATS[r.freq]}${r.auto ? ', logged for you' : ''}</span><div><span class="tag">${accChip(account)}<span>${how} ${esc(account.name)}</span></span></div></div>`;
+  // Once this one is paid, the button says which one it's for, so nothing is paid twice.
+  const mark = `<button type="button" class="btn wide ${r.auto || paid ? 'soft' : ''}" data-a="confirm" data-id="${id}">Mark ${paid ? day(r.next) + ' ' : ''}as ${word}</button>`;
   const stop = isCardFee(r) ? '' : `<button type="button" class="link stop" data-a="stopRecurring" data-id="${id}">${stopLabel(r)}</button>`;
-  show(r.name, status + top + auto + mark + stop, { edit: ['editRecurring', r.id] });
+  show(r.name, status + top + mark + stop, { edit: ['editRecurring', r.id] });
 }
 const stopLabel = r => (isSubscription(r) ? 'Cancel subscription' : isIncome(r) ? 'Stop this income' : 'Stop this bill');
 // It's only taken off the list here, so a subscription still has to be canceled with

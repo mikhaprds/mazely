@@ -1869,6 +1869,22 @@ dialog.page {
   margin-top: 12px;
 }
 
+/* The account a bill is paid with */
+.figure .tag {
+  height: 30px;
+  margin-top: 12px;
+  padding: 0 12px 0 7px;
+  gap: 7px;
+  border-radius: 15px;
+  font-size: 14px;
+}
+
+.figure .tag .chip {
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: 1fr 1fr;
