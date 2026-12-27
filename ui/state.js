@@ -48,7 +48,7 @@ export function undo() {
   if (!undoJson) return;
   state = JSON.parse(undoJson);
   undoJson = null;
-  L.settle(state, today);
+  L.settle(state, today, L.clock());
   persist();
   render();
   toast('Undone');
@@ -60,7 +60,7 @@ export function commit(change, message) {
   const before = new Set(state.tx.map(t => t.id));
   undoJson = JSON.stringify(state);
   change();
-  L.settle(state, today);
+  L.settle(state, today, L.clock());
   persist();
   render();
   // Something just added eases into the list.

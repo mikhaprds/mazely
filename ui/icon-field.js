@@ -25,11 +25,12 @@ function openIcons() {
   const button = (id, label, inner) => `<button type="button" data-a="icon" data-id="${id}" aria-label="${label}" aria-pressed="${id === chosen}">${inner}</button>`;
   const logo = src => `<span class="chip logo"><img src="${src}" alt="" decoding="async"></span>`;
   const group = (title, buttons, first = '') => `<section><h3>${title}</h3><div class="card pad">${first}<div class="icons">${buttons.join('')}</div></div></section>`;
+  const emojis = (list, before) => group('Emoji', list.map(e => button(before + e, e, emoji(e))), '<input id="icon-emoji" aria-label="Type any emoji" placeholder="Type any emoji" autocomplete="off">');
   const lists = isCategory
-    ? group('Emoji', CATEGORY_EMOJI.map(e => button(e, e, emoji(e))), '<input id="icon-emoji" aria-label="Type any emoji" placeholder="Type any emoji" autocomplete="off">')
+    ? emojis(CATEGORY_EMOJI, '')
       + group('Apps', Object.entries(APPS).map(([key, [name]]) => button('app:' + key, esc(name), logo(`icons/apps/${key}.png`))))
     : group('Banks', Object.entries(BANKS).map(([key, [name]]) => button(key, name, logo(`icons/banks/${key}.png`))))
-      + group('Icons', ACCOUNT_EMOJI.map(e => button('emoji:' + e, e, emoji(e))));
+      + emojis(ACCOUNT_EMOJI, 'emoji:');
   iconPage.innerHTML = `<div class="sheet-top">${iconBtn('left', 'iconClose', '', 'Back')}<h2 id="icon-title" tabindex="-1" autofocus>Icon</h2><span></span></div>
     <div class="body field">
       <div class="two"><button type="button" class="btn soft" data-a="iconUpload">Upload image</button><button type="button" class="btn soft" data-a="icon" data-id="" ${chosen ? '' : 'hidden'}>Match the name</button></div>
@@ -75,7 +76,7 @@ function typeEmoji(box) {
   showError(isEmoji(symbol) ? '' : 'Use the emoji key on your keyboard.');
   if (!isEmoji(symbol)) return;
   box.value = '';
-  choose(symbol);
+  choose(input()?.id === 'f-logo' ? 'emoji:' + symbol : symbol);
 }
 
 // Shrinks any picture to a small square, so it saves quickly and fits in backups.

@@ -123,13 +123,13 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     action: 'account',
     id: t.accountId,
     chip: emoji('🌱'),
-    title: t.days > 1 ? `Interest for ${plural(t.days, 'day')}` : 'Daily interest',
+    title: t.days > 1 ? `Interest for ${plural(t.days, 'day')}` : 'Interest',
     note: note(),
     amount: money(t.amount, true),
     tone: 'good',
   });
 }
-// Daily interest is one entry per account each month, on the latest day it was
+// Interest is one entry per account each month, on the latest day it was
 // added, so it doesn't bury everything else.
 export function mergeInterest(list) {
   const merged = {}, out = [];
@@ -138,7 +138,7 @@ export function mergeInterest(list) {
     const key = t.date.slice(0, 7) + '|' + t.accountId;
     if (!merged[key]) out.push(merged[key] = { ...t, amount: 0, days: 0 });
     merged[key].amount += t.amount;
-    merged[key].days++;
+    merged[key].days += t.days || 1;
   }
   return out;
 }

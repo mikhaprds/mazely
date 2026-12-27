@@ -82,13 +82,17 @@ if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
 }
 
 // ---------- A new day ----------
-// Catches up on interest and bills when the app is opened again on a later day.
+// Catches up on interest and bills when the app is opened again on a later day, or when
+// it's time for today's interest.
+let checked = L.clock();
 function wake() {
-  const now = L.todayStr();
-  if (document.hidden || now === today || sheet.open) return;
-  setToday(now);
-  ui.anchor = now;
-  L.settle(state, today);
+  const date = L.todayStr(), now = L.clock();
+  if (document.hidden || sheet.open) return;
+  if (date === today && !L.interestDue(state, today, checked, now)) return;
+  checked = now;
+  if (date !== today) ui.anchor = date;
+  setToday(date);
+  L.settle(state, today, L.clock());
   persist();
   render();
 }
@@ -99,7 +103,7 @@ setInterval(wake, 60000);
 // ---------- Start ----------
 try {
   setState((await load()) || L.freshState());
-  L.settle(state, today);
+  L.settle(state, today, L.clock());
   render();
   if (state.accounts.length) persist();
   navigator.storage?.persist?.();

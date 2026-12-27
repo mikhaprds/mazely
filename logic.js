@@ -27,7 +27,7 @@ export const clock = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinute
 // The time to show, or '' if unknown. Entries from before times existed use the
 // moment they were typed in, if that was on the same day.
 export function timeOf(t) {
-  if (t.type === 'interest') return '00:00'; // MariBank credits it every midnight.
+  if (t.type === 'interest') return t.time || '00:00';
   if (t.time != null) return t.time;
   const d = new Date((t.created || 0) / 1000);
   return t.created && !t.recurringId && !t.planId && todayStr(d) === t.date ? clock(d) : '';
@@ -35,7 +35,7 @@ export function timeOf(t) {
 // Place within the day: by time, else by when it was typed in. Ones typed in on
 // a later day with no time go last.
 function placeInDay(t) {
-  if (!t.created) return '';
+  if (!t.created) return t.time || '';
   if (t.time) return t.time;
   const d = new Date(t.created / 1000), day = todayStr(d);
   return day === t.date ? clock(d) : day < t.date ? '' : '24:00';
@@ -89,18 +89,43 @@ export const deltaFor = (t, a) => (t.date < a.openDate && t.type !== 'adjust' ? 
 const opening = a => (a.type === 'card' ? -(a.openDue + a.openUnbilled) : a.opening);
 export const balance = (state, a) => state.tx.reduce((s, t) => s + deltaFor(t, a), opening(a));
 
-// ---------- Daily interest ----------
-// Based on the previous day's closing balance, less final withholding tax.
-export function dailyInterest(bal, r) {
-  if (bal <= 0) return 0;
-  const gross = Math.round((Math.min(bal, r.limit) * r.rate + Math.max(0, bal - r.limit) * r.rateAbove) / 100 / 365);
+// ---------- Interest ----------
+// Each day earns interest on the previous day's closing balance. It's added daily, monthly,
+// or every 3 months, less final withholding tax.
+//
+// `a.interest.rates` has the rate and when it's added, each kept with the day it started
+// (`from`), so a change never touches the past: `every` is 'day', 'month', or 'quarter',
+// `next` is a date it's added on (not for 'day'), and `time` is when on that day.
+const MONTHS_APART = { month: 1, quarter: 3 };
+const earned = (bal, r) => (bal <= 0 ? 0 : (Math.min(bal, r.limit) * r.rate + Math.max(0, bal - r.limit) * r.rateAbove) / 100 / 365);
+function lessTax(amount, r) {
+  const gross = Math.round(amount);
   return gross - Math.round(gross * r.tax / 100);
 }
+export const dailyInterest = (bal, r) => lessTax(earned(bal, r), r);
 const rateOn = (rates, day) => rates.findLast(r => r.from <= day) || rates[0];
+const addedAt = r => r.time || '00:00';
+// The first day on or after `date` that interest is added.
+export function interestDate(r, date) {
+  const step = MONTHS_APART[r.every];
+  if (!step || date <= r.next) return step ? r.next : date;
+  // The last day of a month stays the last day.
+  const day = addDays(r.next, 1).endsWith('-01') ? 31 : +r.next.slice(8);
+  let n = 0, next = r.next;
+  while (next < date) next = addMonths(r.next, n += step, day);
+  return next;
+}
+// The next one still to come.
+export const nextInterest = (r, today, now) => interestDate(r, now >= addedAt(r) ? addDays(today, 1) : today);
+// Whether any was due to be added today after `since`, and by `now`.
+export const interestDue = (state, today, since, now) => state.accounts.some(a => {
+  const at = a.interest?.on && addedAt(rateOn(a.interest.rates, today));
+  return at && at > since && at <= now;
+});
 
-// Replays one account from the start: fills in daily interest, and makes each
+// Replays one account from the start: fills in interest, and makes each
 // "update balance" entry land exactly on the balance the user typed.
-function settleAccount(state, a, today) {
+function settleAccount(state, a, today, now) {
   const live = a.interest?.on;
   if (live) state.tx = state.tx.filter(t => !(t.type === 'interest' && t.accountId === a.id && t.date >= a.interest.start));
   const events = state.tx.filter(t => deltaFor(t, a) !== 0 || (t.type === 'adjust' && t.accountId === a.id));
@@ -111,22 +136,30 @@ function settleAccount(state, a, today) {
   }
   events.sort((x, y) => (x.date === y.date && !!x.endOfDay - !!y.endOfDay) || inOrder(x, y));
   let i = 0;
-  const applyBefore = day => {
-    for (; i < events.length && events[i].date < day; i++) {
+  const applyWhile = isBefore => {
+    for (; i < events.length && isBefore(events[i]); i++) {
       const t = events[i];
       if (t.type === 'adjust') { t.amount = t.target - bal; bal = t.target; }
       else bal += t.type === 'opening' ? t.amount : deltaFor(t, a);
     }
   };
   if (live) {
+    let waiting = 0, days = 0; // earned, but not added yet
     for (let d = a.interest.start; d <= today; d = addDays(d, 1)) {
-      applyBefore(d);
-      const amount = dailyInterest(bal, rateOn(a.interest.rates, d));
-      if (amount > 0) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, created: 0, amount, accountId: a.id });
+      const rate = rateOn(a.interest.rates, d), time = addedAt(rate);
+      applyWhile(t => t.date < d);
+      waiting += earned(bal, rate);
+      days++;
+      if (interestDate(rate, d) !== d || (d === today && now < time)) continue;
+      // A balance typed in earlier that day didn't have it yet.
+      if (time > '00:00') applyWhile(t => t.date === d && !t.endOfDay && placeInDay(t) < time);
+      const amount = lessTax(waiting, rate);
+      if (amount > 0) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, time, created: 0, amount, accountId: a.id, days });
       bal += amount;
+      waiting = days = 0;
     }
   }
-  applyBefore('9999');
+  applyWhile(() => true);
 }
 
 // ---------- Credit cards ----------
@@ -237,7 +270,8 @@ export function planTx(p, date, times = 1) {
 export const debtLeft = (state, d) => d.amount - state.tx.reduce((s, t) => s + (t.debtId === d.id && t.role === 'pay' ? t.amount : 0), 0);
 
 // Brings everything up to date. Runs when the app opens and after every change.
-export function settle(state, today) {
+// `now` is the time of day, which decides if today's interest was added yet.
+export function settle(state, today, now = '24:00') {
   for (const r of state.recurring) {
     for (let n = 0; r.auto && r.next <= today && n < 600; n++) {
       state.tx.push(recurringTx(r, r.next));
@@ -249,7 +283,7 @@ export function settle(state, today) {
       state.tx.push(planTx(p, info.next));
     }
   }
-  for (const a of state.accounts) settleAccount(state, a, today);
+  for (const a of state.accounts) settleAccount(state, a, today, now);
   return state;
 }
 

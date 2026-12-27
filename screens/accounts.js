@@ -83,6 +83,8 @@ function cardDetails(a) {
 function assetDetails(a, transactions) {
   const balance = L.balance(state, a), top = figure(balance < 0 ? `<span class="bad">${balanceMoney(balance)}</span>` : balanceMoney(balance), muted('Balance'));
   if (!a.interest?.on) return top;
+  const rate = a.interest.rates.at(-1);
+  if (rate.every && rate.every !== 'day') return top + details([{ label: 'Next interest', value: day(L.nextInterest(rate, today, L.clock())) }]);
   const month = today.slice(0, 7), earned = transactions.filter(t => t.type === 'interest' && t.date.startsWith(month));
   return top + details([{ label: 'Interest this month', value: money(sum(earned, t => t.amount), true), tone: 'good' }]);
 }
@@ -98,6 +100,12 @@ export function accountScreen() {
 // ---------- Add or edit ----------
 // MariBank's published rates, filled in to start with. `limit` is in centavos.
 const MARIBANK_RATE = { rate: 3.25, limit: 100000000, rateAbove: 3.75, tax: 20 };
+const HOW_OFTEN = [['day', 'Daily'], ['month', 'Monthly'], ['quarter', 'Quarterly']];
+// Most banks add it on the last day of the month, or of every third month.
+function usualInterestDate(every) {
+  const month = +today.slice(5, 7), ahead = every === 'quarter' ? (3 - (month % 3)) % 3 : 0;
+  return L.addMonths(today, ahead, 31);
+}
 export const dayOfMonth = (key, label, showIf) => ({ key, label, type: 'whole', min: 1, max: 31, placeholder: '1–31', showIf });
 
 export function accountForm(a) {
@@ -109,6 +117,9 @@ export function accountForm(a) {
     tier: rate.limit,
     rateAbove: rate.rateAbove,
     tax: rate.tax,
+    every: rate.every || 'day',
+    next: rate.next ? L.nextInterest(rate, today, L.clock()) : usualInterestDate('month'),
+    time: rate.time || '00:00', // when MariBank says it adds it
     // With only one account there's nothing to choose, so it's picked already.
     payFrom: (a && payFrom(a)?.id) || (own.length === 1 ? own[0].id : ''),
   };
@@ -135,7 +146,6 @@ export function accountForm(a) {
     { key: 'openDue', label: 'Last statement', type: 'money', zeroOk: true, placeholder: '0 if paid', showIf: forCard },
     { key: 'openUnbilled', label: 'Unbilled since then', type: 'money', zeroOk: true, placeholder: '0 if none', showIf: forCard },
   ];
-  const rateNote = a ? 'A new rate applies from today.' : "These are MariBank's rates. Change them if yours differ.";
 
   const touched = {};
   openForm({
@@ -162,19 +172,30 @@ export function accountForm(a) {
       ],
       { key: 'feeFreq', label: 'Fee is charged', type: 'seg', options: [['yearly', 'Yearly'], ['monthly', 'Monthly']], showIf: hasFee },
       { key: 'feeDate', label: 'Next charged on', type: 'date', showIf: v => hasFee(v) && v.feeFreq === 'yearly' },
-      { key: 'earn', label: 'Add daily interest', type: 'switch', optional: true, showIf: canEarn },
+      { key: 'earn', label: 'Add interest', type: 'switch', optional: true, showIf: canEarn },
+      { key: 'every', label: 'How often', type: 'seg', options: HOW_OFTEN, showIf: earns },
+      [
+        { key: 'next', label: 'Next added on', type: 'date', showIf: v => earns(v) && v.every !== 'day' },
+        { key: 'time', label: 'Time it’s added', type: 'time', showIf: earns },
+      ],
       [percent('rate', 'Interest per year, %'), percent('tax', 'Tax on interest, %')],
       [{ key: 'tier', label: 'Up to this balance', type: 'money', required: true, showIf: earns }, percent('rateAbove', 'Rate above that, %')],
-      { key: 'n', type: 'html', showIf: earns, html: `<p class="hint">${rateNote}</p>` },
+      ...(a ? [] : [{ key: 'n', type: 'html', showIf: earns, html: '<p class="hint">These are MariBank\'s rates. Change them if yours differ.</p>' }]),
     ],
     // Typing a known name fills in the type and interest, until you set them yourself.
     onInput(key, value, set) {
-      if (key === 'type' || key === 'earn') touched[key] = true;
+      if (key === 'type' || key === 'earn' || key === 'next') touched[key] = true;
+      if (key === 'every' && !touched.next && value !== 'day') set('next', value === rate.every ? values.next : usualInterestDate(value));
       if (key !== 'name' || a) return;
       if (!touched.type) set('type', /^\s*cash\s*$/i.test(value) ? 'cash' : /g-?cash|\bmaya\b/i.test(value) ? 'ewallet' : 'bank');
       if (!touched.earn) set('earn', BANKS.maribank[1].test(value) ? 'yes' : 'no');
     },
     check(v) {
+      if (earns(v) && v.every !== 'day') {
+        const months = v.every === 'month' ? 1 : 3;
+        if (v.next < today) return { next: 'Pick today or a later date.' };
+        if (v.next > L.addMonths(today, months)) return { next: `Pick a date within ${months === 1 ? 'a month' : '3 months'}.` };
+      }
       if (!forCard(v)) return {};
       if (v.statementDay === v.dueDay) return { dueDay: 'This should differ from the statement day.' };
       if (v.feeDate && v.feeDate < L.addDays(today, -400)) return { feeDate: 'Pick a date within the past year.' };
@@ -189,7 +210,7 @@ export function accountForm(a) {
         saveCardDetails(account, v, !a);
         saveCardFee(account, v, fee);
       }
-      else if (earns(v)) saveInterest(account, v, !a);
+      else if (earns(v)) saveInterest(account, v);
       else if (account.interest) account.interest.on = false;
       if (!a) state.accounts.push(account);
       else if (v.now !== values.now) correctBalance(a, v.now, isCard(a) && L.cardInfo(state, a, today).statement === today && today);
@@ -232,15 +253,19 @@ function saveCardFee(account, v, fee) {
   if (!fee) state.recurring.push(item);
 }
 // Rates are kept with the day they started, so past interest never changes.
-function saveInterest(account, v, isNew) {
-  const tomorrow = L.addDays(today, 1);
-  const rate = { from: isNew ? tomorrow : today, rate: v.rate, limit: v.tier, rateAbove: v.rateAbove, tax: v.tax };
+function saveInterest(account, v) {
+  const now = L.clock(), rate = { from: today, rate: v.rate, limit: v.tier, rateAbove: v.rateAbove, tax: v.tax, every: v.every, time: v.time };
+  if (v.every !== 'day') rate.next = v.next;
   if (!account.interest?.on) {
-    account.interest = { on: true, start: tomorrow, rates: [rate] };
+    // Today's is already in the balance if it was added earlier today.
+    rate.from = v.time > now ? today : L.addDays(today, 1);
+    account.interest = { on: true, start: rate.from, rates: [rate] };
     return;
   }
-  const { rates } = account.interest, current = rates.at(-1);
-  const changed = ['rate', 'limit', 'rateAbove', 'tax'].some(key => rate[key] !== current[key]);
+  const { rates } = account.interest, current = { every: 'day', time: '00:00', ...rates.at(-1) };
+  // Only the date it was first added on is kept, so the 31st stays the last day of each month.
+  if (rate.next && rate.every === current.every && rate.next === L.nextInterest(current, today, now)) rate.next = current.next;
+  const changed = ['rate', 'limit', 'rateAbove', 'tax', 'every', 'time', 'next'].some(key => rate[key] !== current[key]);
   if (changed) account.interest.rates = [...rates.filter(r => r.from < rate.from), rate];
 }
 function removeAccount(a) {

@@ -198,6 +198,7 @@ const READERS = {
     else if (text && f.max && text > f.max) error = "This can't be in the future.";
     return { value: text || null, error };
   },
+  time: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Pick a time.' }),
   text: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Enter a name.' }),
   category: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Choose a category.' }),
   choice: (f, text) => ({ value: text, error: text || f.optional ? '' : 'Choose one.' }),
