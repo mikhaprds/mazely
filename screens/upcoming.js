@@ -12,11 +12,14 @@ export const DAYS = 30;
 const asDue = r => ({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: r.amount });
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
-// Everything not paid yet: late, and due in the next 30 days. What's charged to a credit card
-// is in that card's bill, and installments on one pay later account are one bill.
+// Charged to a credit card, so it's paid as part of that card's bill. One-time ones still wait to
+// be marked as paid. A card's own fee counts by itself until the day it's charged. From then on
+// it's in the card's bill, and what's left here is the next one.
+export const inCardBill = r => L.onCard(state, r) && r.freq !== 'once' && !isCardFee(r);
+// Everything not paid yet: late, and due in the next 30 days. Installments on one pay later
+// account are one bill.
 export function unpaid() {
   const end = L.addDays(today, DAYS);
-  const inCardBill = r => (L.onCard(state, r) && r.freq !== 'once') || (isCardFee(r) && r.auto && r.freq === 'monthly');
   const bills = state.recurring.filter(r => r.next <= end && r.type === 'expense' && !inCardBill(r)).map(asDue);
   const others = L.upcoming(state, today, end).filter(due => due.kind !== 'recurring' && !due.charged);
   const all = [...bills, ...others, ...L.cardBills(state, today)];
