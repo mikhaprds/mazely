@@ -72,20 +72,22 @@ export function monthPeriod(date) {
 }
 
 // ---------- Balances ----------
-export function effects(t) {
+// How much a transaction moves an account's balance. Every balance asks this about every
+// transaction, so it's kept quick. The balance typed in when an account was added already
+// includes everything before that day, so older entries count as spending but don't move it again.
+export function deltaFor(t, a) {
+  if (t.date < a.openDate && t.type !== 'adjust') return 0;
+  const from = t.accountId === a.id;
   switch (t.type) {
-    case 'expense': return [[t.accountId, -t.amount]];
+    case 'expense': return from ? -t.amount : 0;
     case 'income':
     case 'interest':
-    case 'adjust': return [[t.accountId, t.amount]];
-    case 'transfer': return [[t.accountId, -t.amount], [t.toAccountId, t.amount]];
-    case 'debt': return t.accountId ? [[t.accountId, t.sign * t.amount]] : [];
-    default: return [];
+    case 'adjust': return from ? t.amount : 0;
+    case 'transfer': return (from ? -t.amount : 0) + (t.toAccountId === a.id ? t.amount : 0);
+    case 'debt': return from ? t.sign * t.amount : 0;
+    default: return 0;
   }
 }
-// The balance typed in when an account was added already includes everything
-// before that day, so older entries count as spending but don't move it again.
-export const deltaFor = (t, a) => (t.date < a.openDate && t.type !== 'adjust' ? 0 : effects(t).reduce((s, [id, d]) => (id === a.id ? s + d : s), 0));
 const opening = a => (a.type === 'card' ? -(a.openDue + a.openUnbilled) : a.opening);
 export const balance = (state, a) => state.tx.reduce((s, t) => s + deltaFor(t, a), opening(a));
 

@@ -11,7 +11,8 @@ let asking = null; // the button that asks, until its second tap
 let pageY = 0; // how far the app behind was scrolled
 
 // ---------- Open and close ----------
-// `save` is the label of the save button, at the bottom of the screen. At the upper right,
+// `save` is the label of the save button, at the bottom of the screen. While typing, it's
+// Next until the last field (see form.js). At the upper right,
 // `edit` is the [action, id] of a pencil, or `remove` is what a trash can is for.
 export function show(title, body, { save, edit, remove, page = false } = {}) {
   const replaces = sheet.open && $('#sheet-title')?.textContent !== title;
@@ -20,7 +21,7 @@ export function show(title, body, { save, edit, remove, page = false } = {}) {
   sheet.innerHTML = `<form novalidate>
     <div class="sheet-top">${left}<h2 id="sheet-title" tabindex="-1" autofocus>${esc(title)}</h2>${right}</div>
     <div class="body">${body}</div>
-    ${save ? `<div class="save-bar"><button class="btn wide">${save}</button></div>` : ''}
+    ${save ? `<div class="save-bar"><button class="btn wide">${save}</button><button type="button" class="btn wide next" data-a="nextField" hidden>Next</button></div>` : ''}
   </form>`;
   sheet.classList.toggle('page', page);
   typed = wrote = false;
@@ -134,15 +135,18 @@ screen?.addEventListener('scroll', () => {
   fit();
 });
 
-// Brings the field being typed in into view, inside the drawer only.
-function reveal() {
+// Brings the field being typed in into view, inside the drawer only, with the list of matches
+// that's under a name.
+export function reveal() {
   const input = document.activeElement;
   if (!sheet.contains(input) || !input.matches('input, select')) return;
   const field = (input.closest('.adder, .field') || input).getBoundingClientRect();
   const page = input.closest('dialog'), box = page.getBoundingClientRect();
   const hiddenAbove = box.top + page.querySelector('.sheet-top').offsetHeight + 4 - field.top;
   const saveBar = page === sheet ? page.querySelector('.save-bar')?.offsetHeight || 0 : 0;
-  const hiddenBelow = field.bottom - (box.bottom - 12 - saveBar);
+  const list = input.id === 'f-name' && page.querySelector('#matches:not([hidden])');
+  const end = list ? list.getBoundingClientRect().bottom : field.bottom;
+  const hiddenBelow = end - (box.bottom - 12 - saveBar);
   const distance = hiddenAbove > 0 ? -hiddenAbove : hiddenBelow > 0 ? Math.min(hiddenBelow, -hiddenAbove) : 0;
   if (Math.abs(distance) > 1) page.scrollBy({ top: distance, behavior: calm.matches ? 'auto' : 'smooth' });
 }

@@ -27,7 +27,8 @@ export function lineChart({ points, pace = 0, zero = false, ends, about }) {
     </div>
     <figcaption>${ends.map(text => `<span>${text}</span>`).join('')}</figcaption></figure>`;
 }
-// Shows the nearest point's amount under the finger or mouse.
+// Shows the nearest point's amount under the finger or mouse. After a tap it stays, until something
+// else is touched or the page scrolls.
 function point(e) {
   const area = e.target.closest?.('.plot .area');
   for (const other of document.querySelectorAll('.plot .area.on')) if (other !== area) leave(other);
@@ -41,6 +42,8 @@ function point(e) {
   Object.assign(dot.style, { left: `${near.x}%`, top: `${near.y}%` });
   cross.style.left = `${near.x}%`;
   tip.innerHTML = `<b>${esc(near.a)}</b> ${esc(near.t)}`;
+  // It's over the chart, or in it if that would be off the screen.
+  tip.classList.toggle('inside', box.top < tip.offsetHeight + 8);
   const half = tip.offsetWidth / 2, left = near.x / 100 * box.width;
   tip.style.left = `${Math.max(half, Math.min(box.width - half, left))}px`;
 }
@@ -50,10 +53,10 @@ function leave(area) {
   const dot = area.querySelector('.dot');
   if (dot.dataset.home) dot.style.cssText = dot.dataset.home;
 }
-const leaveAll = () => document.querySelectorAll('.plot .area.on').forEach(leave);
 document.addEventListener('pointermove', point, { passive: true });
 document.addEventListener('pointerdown', point, { passive: true });
-for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, e => { if (e.pointerType !== 'mouse') leaveAll(); });
+// A finger that started scrolling.
+document.addEventListener('pointercancel', () => document.querySelectorAll('.plot .area.on').forEach(leave));
 
 // ---------- A month as a calendar ----------
 // Darker days had more spending than the others. Tapping one chooses it.

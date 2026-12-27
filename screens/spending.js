@@ -14,9 +14,16 @@ import { GLIDE, move } from '../ui/motion.js';
 export function spendingScreen() {
   const all = ui.view === 'all';
   const tabs = segmented('view', [['summary', 'Overview'], ['all', 'Transactions']], ui.view);
-  const header = all && ui.listFrom === 'budget' ? subHeader('Summary', '', 'the budget', '', 'backToBudget') : '<div class="top"><h1>Summary</h1></div>';
+  const filter = `<button class="icon-btn tool" data-a="filters" aria-expanded="${!!ui.filters}" aria-label="Filter">${svg('sliders')}</button>`;
+  const tools = all ? `<button class="icon-btn tool" data-a="search" aria-label="Search">${svg('search')}</button>${filter}` : '';
+  // The search field takes the title's place while it's open.
+  const search = () => `<div class="top finding"><label class="search-box">${svg('search')}<input type="search" id="search" aria-label="Search transactions" placeholder="Search all months" autocomplete="off" enterkeyhint="search" value="${esc(ui.search)}"><button type="button" class="arrow" data-a="search" aria-label="Close search">${svg('x')}</button></label><div>${filter}</div></div>`;
+  const header = all && ui.finding ? search() : all && ui.listFrom === 'budget' ? subHeader('Summary', '', 'the budget', tools, 'backToBudget') : `<div class="top"><h1>Summary</h1><div>${tools}</div></div>`;
   return header + tabs + (all ? transactions() : summary());
 }
+
+// The month, with arrows to the ones before and after it.
+const monthPicker = (month, { first = false, last = month.end >= today } = {}) => `<div class="period"><button class="icon-btn" data-a="shift" data-id="-1" aria-label="Earlier" ${first ? 'disabled' : ''}>${svg('left')}</button><span>${monthYear(month.start)}</span><button class="icon-btn" data-a="shift" data-id="1" aria-label="Later" ${last ? 'disabled' : ''}>${svg('right')}</button></div>`;
 
 // ---------- Overview ----------
 // Monthly has a bar for each month. Daily has a calendar, and everything under it is for the
@@ -26,10 +33,10 @@ function summary() {
   const spentOn = daily && L.spentByDay(state, month.start, month.end), date = daily && chosenDay(month, spentOn);
   const { start, end } = daily ? { start: date, end: date } : month, totals = L.totals(state, start, end);
   const figure = (label, amount) => `<div><span>${label}</span><b>${money(amount)}</b></div>`;
-  const span = `<div class="seg small">${[['month', 'Monthly'], ['day', 'Daily']].map(([id, label]) => `<button data-a="span" data-id="${id}" aria-pressed="${ui.span === id}">${label}</button>`).join('')}</div>`;
+  const head = `<div class="by"><b>${daily ? 'By day' : 'By month'}</b><button class="link" data-a="span" data-id="${daily ? 'month' : 'day'}">${daily ? 'See monthly' : 'See daily'}</button></div>`;
   const nothing = daily ? empty('🌤️', `Nothing spent ${date === today ? 'today' : 'on this day'}`, 'Darker days in the calendar had more spending.') : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.');
-  return `<div class="period"><button class="icon-btn" data-a="shift" data-id="-1" aria-label="Earlier">${svg('left')}</button><span>${monthYear(month.start)}</span><button class="icon-btn" data-a="shift" data-id="1" aria-label="Later" ${month.end >= today ? 'disabled' : ''}>${svg('right')}</button></div>
-    <div class="card pad summary">${span}${daily ? calendar(month, spentOn, date) + `<b class="on-day">${date === today ? 'Today' : weekday(date)}</b>` : monthBars(month)}<div class="two num figures">${figure('Spent', totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
+  return `${monthPicker(month)}
+    <div class="card pad summary">${head}${daily ? calendar(month, spentOn, date) + `<b class="on-day">${date === today ? 'Today' : weekday(date)}</b>` : monthBars(month)}<div class="two num figures">${figure('Spent', totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
     ${section('By category', totals.spent ? categoryList(totals, { start, end }) : nothing, iconBtn('edit', 'categories', 'spending', 'Edit categories'))}`;
 }
 // Today at first. In an older month, the last day with spending.
@@ -101,6 +108,9 @@ function showCat(id) {
 }
 
 // ---------- All transactions ----------
+// One month at a time, until something is typed or a filter is chosen. That looks through every
+// month, so the month and its arrows make room for what's found.
+const everyMonth = () => !!ui.search.trim() || Object.values(ui.f).some(Boolean);
 const TYPES = {
   expense: 'Expenses',
   income: 'Income',
@@ -154,7 +164,9 @@ function filterTag({ key, groups }) {
 }
 function transactions() {
   const filters = filterList(), on = filters.filter(f => ui.f[f.key]);
-  return `<div class="find"><label class="search-box">${svg('search')}<input type="search" id="search" aria-label="Search transactions" placeholder="Search" autocomplete="off" value="${esc(ui.search)}"></label><button data-a="filters" aria-expanded="${!!ui.filters}" aria-controls="filters">${svg('sliders')}Filter</button></div>
+  const month = L.monthPeriod(ui.anchor);
+  const ends = { first: !state.tx.some(t => t.date < month.start), last: month.end >= today && !state.tx.some(t => t.date > month.end) };
+  return `<div id="month" ${everyMonth() ? 'hidden' : ''}>${monthPicker(month, ends)}</div>
     <div class="card" id="filters" ${ui.filters ? '' : 'hidden'}>${filters.map(filterRow).join('')}</div>
     ${on.length && !ui.filters ? `<div class="tags">${on.map(filterTag).join('')}</div>` : ''}
     <div id="list">${transactionList()}</div>`;
@@ -189,21 +201,50 @@ function foundTotals(list) {
   ].filter(Boolean).join('');
   return `<div class="card pad found"><div class="num">${parts}</div><button class="link" data-a="clearFilters">Clear</button></div>`;
 }
+const more = entries => (entries.length > ui.limit ? '<button class="btn soft wide" style="margin-top:16px" data-a="more">Show older</button>' : '');
 function transactionList() {
-  const text = ui.search.trim().toLowerCase(), filtering = text || Object.values(ui.f).some(Boolean);
-  let list = state.tx.filter(matchesFilters).sort(newest);
+  const text = ui.search.trim().toLowerCase(), all = everyMonth(), { start, end } = L.monthPeriod(ui.anchor);
+  let list = state.tx.filter(t => (all || (t.date >= start && t.date <= end)) && matchesFilters(t)).sort(newest);
   if (text) list = list.filter(t => matchesSearch(t, text));
   if (!list.length) {
     const clear = '<button class="btn soft" data-a="clearFilters">Clear filters</button>';
-    return `<section>${filtering ? empty('🔎', 'No matches', 'Try fewer filters or a different search.', clear) : empty('🧾', 'No transactions yet', 'Everything you log will show up here.')}</section>`;
+    if (!all && state.tx.length) return `<section>${empty('🧾', 'Nothing this month', 'The arrows go to other months.')}</section>`;
+    return `<section>${all ? empty('🔎', 'No matches', 'Try fewer filters or a different search.', clear) : empty('🧾', 'No transactions yet', 'Everything you log will show up here.')}</section>`;
   }
   const entries = mergeInterest(list), shown = entries.slice(0, ui.limit);
+  // The month's name is already over the list when there's only one.
+  if (!all) return `<div class="month">${byDay(shown, true)}</div>${more(entries)}`;
   const months = [...new Set(shown.map(t => t.date.slice(0, 7)))];
   const monthBlock = m => section(monthYear(m + '-01'), byDay(shown.filter(t => t.date.startsWith(m)), true));
-  const more = entries.length > ui.limit ? '<button class="btn soft wide" style="margin-top:16px" data-a="more">Show older</button>' : '';
-  return (filtering ? foundTotals(list) : '') + months.map(monthBlock).join('') + more;
+  return foundTotals(list) + months.map(monthBlock).join('') + more(entries);
 }
-const refreshList = () => { $('#list').innerHTML = transactionList(); };
+function refreshList() {
+  const list = $('#list'), month = $('#month'), all = everyMonth();
+  list.innerHTML = transactionList();
+  if (month.hidden === all) return;
+  month.hidden = all;
+  move(list, [{ opacity: 0 }, { opacity: 1 }]);
+}
+// The search field grows out of the Search button, and shrinks back into it.
+const SMALL = { clipPath: 'inset(0 0 0 calc(100% - 40px) round 20px)' }, FULL = { clipPath: 'inset(0 0 0 0 round 20px)' };
+function openSearch() {
+  ui.finding = true;
+  render();
+  $('#search').focus();
+  move($('.search-box'), [SMALL, FULL], 320, { easing: GLIDE });
+}
+function closeSearch() {
+  const done = () => {
+    if (!ui.finding) return;
+    Object.assign(ui, { finding: false, search: '', limit: 80 });
+    render();
+    $('[data-a=search]')?.focus({ preventScroll: true });
+    move($('.top h1'), [{ opacity: 0 }, { opacity: 1 }]);
+  };
+  $('#search').blur();
+  if (move($('.search-box'), [FULL, SMALL], 200, { easing: GLIDE, fill: 'forwards' })) setTimeout(done, 200);
+  else done();
+}
 
 // ---------- Actions ----------
 function openTransactions(filters = {}) {
@@ -219,6 +260,7 @@ export const spendingActions = {
   view: d => {
     resetFilters();
     if (d.id === 'all') ui.listFrom = '';
+    else if (ui.anchor > today) ui.anchor = today;
     Object.assign(ui, { view: d.id, seenCat: '' });
     render();
     scrollTo(0, 0);
@@ -230,10 +272,17 @@ export const spendingActions = {
   shift: d => {
     const month = L.monthPeriod(ui.anchor);
     ui.anchor = d.id < 0 ? L.addDays(month.start, -1) : L.addDays(month.end, 1);
-    ui.seenCat = '';
+    Object.assign(ui, { seenCat: '', limit: 80 });
     render();
+    // Drawing it again takes the focus off the arrow.
+    $(`[data-a=shift][data-id="${d.id}"]`)?.focus({ preventScroll: true });
   },
-  transactions: () => openTransactions(),
+  // From Home, at the latest month with anything in it.
+  transactions: () => {
+    ui.anchor = state.tx.reduce((last, t) => (t.date <= today && t.date > last ? t.date : last), '') || today;
+    openTransactions();
+  },
+  search: () => (ui.finding ? closeSearch() : openSearch()),
   // Tapping it again closes it, or goes from a subcategory to all of its category.
   seeCat: d => showCat(ui.seenCat === d.id ? catOf(d.id).parentId || '' : d.id),
   closeCat: () => showCat(''),
@@ -259,7 +308,7 @@ export const spendingActions = {
     render();
   },
   clearFilters: () => {
-    Object.assign(ui, { f: {}, search: '', limit: 80 });
+    resetFilters();
     render();
   },
   more: () => {
@@ -272,6 +321,8 @@ document.addEventListener('input', e => {
   ui.search = e.target.value;
   refreshList();
 });
+// The keyboard's Search button puts it away, so what's found can be seen.
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.id === 'search') e.target.blur(); });
 document.addEventListener('change', e => {
   const key = e.target.dataset.by;
   if (!key) return;

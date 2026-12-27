@@ -82,11 +82,11 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     });
   }
   if (t.type === 'transfer') {
-    // The arrows say it's a transfer. Lists show both accounts, and an account's own
-    // page only shows the other one.
+    // The arrows say it's a transfer. Lists show both accounts, the first as just its logo so it
+    // all fits on one line. An account's own page only shows the other one.
     const to = accOf(t.toAccountId);
     const joined = (before, a) => `<span class="to">${before}${accTag(a)}</span>`;
-    let tags = accTag(account) + joined(svg('right'), to);
+    let tags = `<span class="from">${accChip(account)}<span class="vh">${esc(accName(account))} to</span></span>` + joined(svg('right'), to);
     if (here) tags = t.toAccountId === here ? joined('from', account) : joined('to', to);
     return row({
       ...base,

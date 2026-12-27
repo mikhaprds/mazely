@@ -1,4 +1,4 @@
-// Draws the current screen and the bottom bar, and moves between screens.
+// Draws the current screen and the dock, and moves between screens.
 import { $, view } from './dom.js';
 import * as L from '../logic.js';
 import { state, ui } from './state.js';
@@ -19,7 +19,7 @@ import { applyTheme } from './theme.js';
 
 // Settings, Budgets, and Goals are inside Home, Arrange Home is inside Settings, and Categories is inside Settings or Summary.
 const DEPTH = { account: 1, later: 1, settings: 1, arrange: 2, categories: 2, budgets: 2, goals: 2, budget: 3, goal: 3 };
-// Pages without the bottom bar. The back arrow leaves them.
+// Pages without the dock. The back arrow leaves them.
 const NO_NAV = ['settings', 'arrange', 'categories'];
 // The page of one account, pay later account, budget, or goal. They're inside whichever tab they
 // were opened from (`ui.from`), and show the one in `ui.id` for as long as it exists.
@@ -54,7 +54,7 @@ export function render() {
     ? `<button data-a="tab" data-id="${id}" aria-current="page">${solidSvg(id)}${label}</button>`
     : `<button data-a="tab" data-id="${id}">${svg(id)}${label}</button>`);
   $('#nav').hidden = NO_NAV.includes(ui.tab);
-  $('#nav').innerHTML = `<div>${tab('home', 'Home')}${tab('spending', 'Summary')}<button class="add" data-a="add" aria-label="Add expense, income, or transfer">${svg('plus')}</button>${tab('bills', 'Bills')}${tab('accounts', 'Accounts')}</div>`;
+  $('#nav').innerHTML = `<button class="add" data-a="add" aria-label="Add expense, income, or transfer">${svg('plus')}</button><div>${tab('home', 'Home')}${tab('spending', 'Summary')}${tab('bills', 'Bills')}${tab('accounts', 'Accounts')}</div>`;
 }
 
 // Going deeper slides in from the right, and going back slides in from the left.

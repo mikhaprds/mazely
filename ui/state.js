@@ -35,10 +35,11 @@ export const ui = {
   openSubs: [], // Categories: the ones showing their subcategories
   f: {}, // transaction filters: when, cat, acc, type, budget, goal
   filters: false, // whether the filter list is open
+  finding: false, // whether the search field is open
   search: '',
   limit: 80, // how many transactions to list at first
 };
-export const resetFilters = () => Object.assign(ui, { f: {}, filters: false, search: '', limit: 80 });
+export const resetFilters = () => Object.assign(ui, { f: {}, filters: false, finding: false, search: '', limit: 80 });
 
 export let saving = Promise.resolve();
 export async function persist() {

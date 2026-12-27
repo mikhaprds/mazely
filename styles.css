@@ -169,6 +169,10 @@
   color-scheme: light;
 }
 
+:root {
+  --dock-gap: max(16px, env(safe-area-inset-bottom) - 10px); /* from the bottom of the screen to the dock */
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -245,11 +249,11 @@ p {
 main {
   max-width: 560px;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 112px);
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(var(--dock-gap) + 148px);
   outline: none;
 }
 
-/* Pages without the bottom bar don't need its space. */
+/* Pages without the dock don't need its space. */
 body:has(#nav[hidden]) main {
   padding-bottom: calc(env(safe-area-inset-bottom) + 32px);
 }
@@ -592,11 +596,43 @@ button.row:active {
   margin-top: 8px;
 }
 
-/* A transfer's arrow, "to", or "from" stays on one line with its account. */
+/* A transfer is always on one line. If the other account's name is long, it's cut short. */
+.row .s.tags-in:has(.to) {
+  flex-wrap: nowrap;
+}
+
+.tags-in:has(.to) > :not(.to, .tag) {
+  flex: none;
+}
+
+.tags-in:has(.to) > .tag {
+  min-width: 0;
+}
+
+.tags-in .from {
+  display: flex;
+  margin-right: -4px;
+}
+
+.tags-in .from .chip {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+}
+
+.tags-in .from .badge {
+  display: none;
+}
+
 .tags-in .to {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tags-in .to .tag {
   min-width: 0;
 }
 
@@ -883,28 +919,21 @@ input:focus-visible + .switch {
 }
 
 /* Search and filters */
-.find {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
+/* In the title's place. The cursor shows it's being typed in, so it has no outline. */
 .search-box {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 48px;
-  padding: 0 16px;
-  border: 1.5px solid transparent;
-  border-radius: var(--r);
+  height: 40px;
+  padding-left: 12px;
+  border-radius: 20px;
   background: var(--card);
   color: var(--ink-2);
 }
 
-.search-box svg,
-.find button svg {
+.search-box svg {
   width: 20px;
   height: 20px;
   flex: none;
@@ -924,25 +953,29 @@ input:focus-visible + .switch {
   appearance: none;
 }
 
-.search-box:focus-within {
-  border-color: var(--accent);
+.search-box input::-webkit-search-cancel-button {
+  display: none;
 }
 
-.find button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.search-box .arrow {
+  position: static;
+  flex: none;
   height: 48px;
-  padding: 0 16px;
-  border-radius: var(--r);
-  background: var(--card);
-  font-weight: 500;
-  font-size: 14px;
-  line-height: 20px;
 }
 
-.find [aria-expanded=true] {
-  background: var(--picked);
+.search-box .arrow svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Search and Filter, next to the title */
+.tool svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tool[aria-expanded=true] {
+  color: var(--ink);
 }
 
 #filters {
@@ -1635,58 +1668,68 @@ label {
   text-align: left;
 }
 
-/* Bottom bar */
+/* The dock. It floats over the page, which fades out behind it. */
 nav {
   position: fixed;
   inset: auto 0 0;
-  background: var(--card);
-  border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 24px 16px var(--dock-gap);
+  background: linear-gradient(transparent, var(--bg) 80%);
+  pointer-events: none;
   z-index: 5;
 }
 
 nav > div {
-  max-width: 560px;
+  max-width: 440px;
   margin: 0 auto;
+  padding: 4px;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  align-items: center;
-  height: 64px;
+  grid-template-columns: repeat(4, 1fr);
+  height: 60px;
+  border-radius: 30px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / .12);
+  pointer-events: auto;
 }
 
-nav button {
+nav div button {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 100%;
-  font-size: 12px;
-  line-height: 16px;
+  gap: 2px;
+  border-radius: 26px;
+  font-size: 11px;
+  line-height: 14px;
   font-weight: 500;
   color: var(--ink-2);
 }
 
-/* The active tab has a solid icon in the logo's two tones. */
+nav div svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The page you're on has a solid icon, and a shape behind it and its name. */
 nav [aria-current] {
+  background: var(--fill);
   color: var(--ink);
   font-weight: 600;
 }
 
+/* On the bottom right, over the dock, where a thumb reaches it */
 nav .add {
-  height: 56px;
+  position: absolute;
+  right: max(16px, calc(50% - 220px));
+  bottom: calc(var(--dock-gap) + 72px);
+  display: grid;
+  place-items: center;
   width: 56px;
-  justify-self: center;
-  margin-top: -24px;
+  height: 56px;
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 4px 14px rgb(0 0 0 / .28);
-}
-
-nav .add svg {
-  width: 28px;
-  height: 28px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / .2);
+  pointer-events: auto;
 }
 
 /* Drawer, and the full page that uses the same dialog */
@@ -1851,6 +1894,16 @@ body:has(dialog[open]) {
   z-index: 2;
   padding: 8px 16px max(16px, env(safe-area-inset-bottom));
   background: var(--bg);
+}
+
+/* Next takes the place of Save while typing, if there's a field left to go to. */
+.save-bar .next,
+.typing .save-bar:has(.next:not([hidden])) .btn:not(.next) {
+  display: none;
+}
+
+.typing .save-bar .next {
+  display: flex;
 }
 
 .typing .save-bar {
@@ -2163,14 +2216,8 @@ dialog.page {
   font-size: 12px;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin: 0;
-}
-
-.sec + .dayhead {
+.sec + .dayhead,
+.month > .dayhead:first-child {
   margin-top: 8px;
 }
 
@@ -2490,8 +2537,8 @@ section:has([data-a=seeAccounts]) + .tiles {
 .tile {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px 16px 12px;
+  gap: 4px;
+  padding: 12px 16px;
   text-align: left;
   transition: background-color .15s;
 }
@@ -2533,6 +2580,35 @@ section:has([data-a=seeAccounts]) + .tiles {
 
 .tile .none {
   color: var(--ink-2);
+}
+
+/* An account: its logo, then its name and balance close together */
+.tile.account {
+  gap: 0;
+  padding-top: 16px;
+  min-width: 0;
+}
+
+.tile.account .chip {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+/* They're under "Credit cards" already. */
+.tile.account .badge {
+  display: none;
+}
+
+.tile.account b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile.account .track {
+  margin-bottom: 4px;
 }
 
 /* A budget or a goal: its progress is under the whole row. */
@@ -2626,6 +2702,11 @@ section:has([data-a=seeAccounts]) + .tiles {
   pointer-events: none;
 }
 
+.plot .tip.inside {
+  bottom: auto;
+  top: 0;
+}
+
 .plot figcaption {
   display: flex;
   justify-content: space-between;
@@ -2713,7 +2794,6 @@ section:has([data-a=seeAccounts]) + .tiles {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
-  margin: 16px 0 0;
   text-align: center;
 }
 
@@ -2783,8 +2863,30 @@ section:has([data-a=seeAccounts]) + .tiles {
   margin-top: 16px;
 }
 
-.summary .seg {
-  margin: 0 0 16px;
+.summary .bars {
+  margin-top: 0;
+}
+
+.summary .figures {
+  margin-top: 24px;
+  padding: 0;
+  border: 0;
+}
+
+.summary .on-day + .figures {
+  margin-top: 8px;
+}
+
+/* What the chart shows, and a link to the other view of it */
+.by {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.by b {
+  font-weight: 600;
 }
 
 /* Arrange Home: the switches under "Tiles", lined up with its title */
@@ -2907,6 +3009,15 @@ section:has([data-a=seeAccounts]) + .tiles {
   padding: 32px 24px;
 }
 
+.empty p {
+  text-wrap: balance;
+}
+
+/* Right under a balance, which has space of its own */
+.figure + section:has(> .empty) {
+  margin-top: 8px;
+}
+
 .empty .e {
   font-size: 40px;
   line-height: 48px;
@@ -2940,9 +3051,9 @@ section:has([data-a=seeAccounts]) + .tiles {
 #toast {
   position: fixed;
   left: 16px;
-  right: 16px;
-  bottom: calc(env(safe-area-inset-bottom) + 88px);
-  max-width: 420px;
+  right: 84px; /* beside the plus button */
+  bottom: calc(var(--dock-gap) + 72px);
+  max-width: 380px;
   margin: 0 auto;
   border: 0;
   padding: 8px 8px 8px 16px;
@@ -2965,6 +3076,7 @@ section:has([data-a=seeAccounts]) + .tiles {
 }
 
 body:has(#nav[hidden]) #toast {
+  right: 16px;
   bottom: calc(env(safe-area-inset-bottom) + 16px);
 }
 
@@ -3123,7 +3235,7 @@ button.row {
 /* The one that's open stays at the top while its transactions scroll under it. There's always
    enough room below for it to get there. */
 .chosen {
-  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 112px);
+  min-height: calc(100dvh - env(safe-area-inset-top) - var(--dock-gap) - 148px);
 }
 
 .pin {

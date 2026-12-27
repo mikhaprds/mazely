@@ -14,7 +14,7 @@ import './ui/mouse-drag.js';
 import './ui/swipe-back.js';
 import { back, go, render } from './ui/router.js';
 import { cancel } from './ui/sheet.js';
-import { remove } from './ui/form.js';
+import { nextField, remove } from './ui/form.js';
 import { categoryActions } from './ui/category-field.js';
 import { iconActions } from './ui/icon-field.js';
 import { homeActions } from './screens/home.js';
@@ -57,6 +57,7 @@ const actions = {
   close: cancel,
   undo,
   danger: remove,
+  nextField,
   ...categoryActions,
   ...iconActions,
   ...homeActions,

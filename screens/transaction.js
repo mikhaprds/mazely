@@ -6,7 +6,7 @@ import { commit, forgetUndo, persist, state, today } from '../ui/state.js';
 import { day, groupDigits, money, toInput } from '../ui/format.js';
 import { accounts, accOf, byId, catOf, isAsset, nameOf, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
 import { catChip, emoji, iconChip, iconOf, laterChip, svg } from '../ui/icons.js';
-import { close } from '../ui/sheet.js';
+import { close, reveal } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
 import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
 import { accountOptions, form, openForm, payWith, showChosen, typedValues } from '../ui/form.js';
@@ -93,10 +93,10 @@ export function transactionForm(tx, from) {
     });
   }
   if (start) {
-    const inUse = id => (accounts().some(a => a.id === id) ? id : null), category = byId('categories', start.categoryId)?.archived ? null : start.categoryId;
+    const inUse = id => (accounts().some(a => a.id === id) ? id : null), ownOnly = id => (own.some(a => a.id === id) ? id : null), category = byId('categories', start.categoryId)?.archived ? null : start.categoryId;
     const filled = {
       kind: start.type, amount: start.amount, name: nameOf(start), note: noteOf(start), accountId: inUse(start.accountId), inAccount: inUse(start.accountId),
-      fromId: inUse(start.accountId), toId: inUse(start.toAccountId), cat: category, catIn: category, goalId: start.goalId, budgetId: start.budgetId, skip: start.skip && 'yes',
+      fromId: ownOnly(start.accountId), utangAccount: ownOnly(start.accountId), toId: inUse(start.toAccountId), cat: category, catIn: category, goalId: start.goalId, budgetId: start.budgetId, skip: start.skip && 'yes',
     };
     for (const [key, value] of Object.entries(filled)) if (value != null) values[key] = value;
     // Money for a goal shouldn't go back to where it came from.
@@ -229,6 +229,8 @@ export function transactionForm(tx, from) {
 function suggest(name, kind, typed) {
   const chosen = kind === 'income' ? typed.catInSub || typed.catIn : typed.catSub || typed.cat;
   showMatches(kind === 'transfer' ? [] : matches(name, kind, chosen), kind);
+  // iPhones drop a scroll that starts during a keystroke.
+  setTimeout(reveal, 50);
 }
 // Choosing one from before also fills in the account it was paid with.
 function useMatch({ id, tx }) {
@@ -382,6 +384,7 @@ function payCard(card) {
 }
 export const transactionActions = {
   add: () => transactionForm(),
+  addHere: d => transactionForm(null, { type: 'expense', name: '', accountId: d.id }), // from an account's page
   tx: d => openTransaction(byId('tx', d.id)),
   useMatch,
   again: d => transactionForm(null, byId('tx', d.id)),

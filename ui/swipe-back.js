@@ -20,6 +20,7 @@ function target() {
   }
   const button = view.querySelector('.top.sub .lead-in button')
     || view.querySelector('[data-a=closeCat]')
+    || view.querySelector('.finding [data-a=search]')
     || (ui.tab === 'spending' && ui.view === 'all' && ui.listFrom === 'home' && $('#nav [data-id=home]'))
     || (ui.seenFrom === 'home' && ui.tab === 'accounts' && $('#nav [data-id=home]'));
   return button && { box: view, run: () => button.click() };

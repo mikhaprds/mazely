@@ -39,7 +39,7 @@ import { glide, smooth } from './motion.js';
 import { accName } from './lookups.js';
 import { accChip, svg, tint } from './icons.js';
 import { askFirst, close, show } from './sheet.js';
-import { addPendingCategories, categoryField, categoryDrawer, refreshSubcategories } from './category-field.js';
+import { addPendingCategories, categoryActions, categoryField, categoryDrawer, refreshSubcategories } from './category-field.js';
 import { iconField, refreshIcon } from './icon-field.js';
 
 export let form = null;
@@ -65,7 +65,7 @@ export function chooseUsual({ label = 'Pay with', list, accountId, save }) {
 // ---------- Drawing ----------
 const INPUT_TYPE = {
   // Autocorrect would change names like "mcdo" and "utang".
-  text: f => `type="text" maxlength="${f.maxLength || 80}" autocorrect="off" spellcheck="false" enterkeyhint="${f.key === 'name' ? 'next' : 'done'}"`,
+  text: f => `type="text" maxlength="${f.maxLength || 80}" autocorrect="off" spellcheck="false"`,
   money: () => 'type="text" inputmode="decimal"',
   decimal: () => 'type="text" inputmode="decimal"',
   whole: () => 'type="text" inputmode="numeric"',
@@ -173,6 +173,7 @@ export function refreshForm() {
   for (const input of sheet.querySelectorAll('.money-box input')) input.style.width = `${textWidth(input.value)}ch`;
   refreshIcon();
   form.refresh?.(typedValues()); // again, because the subcategories may have just been filled in
+  refreshNext();
 }
 export function showChosen(line) {
   const chosen = line.querySelector(':checked')?.closest('label');
@@ -323,11 +324,42 @@ sheet.addEventListener('input', e => {
     refreshForm();
   });
 });
-// Return on a name goes on to the amount instead of saving.
+
+// ---------- Going to the next field ----------
+// While typing, the save button is Next until every field that's needed has something in it.
+// Optional ones are skipped. The number pad has no Return, so this is the way on from there.
+// Return does the same. A category that's needed comes last, in its own drawer.
+const textFields = () => [...sheet.querySelectorAll('input[type=text][name]')].filter(input => !input.closest('[hidden]'));
+const isNeeded = ({ name }) => {
+  const f = form.flatFields.find(x => x.key === name);
+  return f.type === 'money' ? f.required || f.zeroOk : !f.optional;
+};
+// The first one further down, or else the first one above.
+function nextEmpty(input) {
+  const list = textFields(), at = list.indexOf(input);
+  return [...list.slice(at + 1), ...list.slice(0, at)].find(x => !x.value.trim() && isNeeded(x));
+}
+function noCategory() {
+  const typed = typedValues();
+  return form.flatFields.some(f => f.drawer && f.showIf?.(typed) !== false && !typed[f.key]);
+}
+const hasNext = input => !!nextEmpty(input) || noCategory();
+function refreshNext() {
+  const list = textFields(), button = sheet.querySelector('.next');
+  for (const input of list) input.enterKeyHint = hasNext(input) ? 'next' : 'done';
+  if (button) button.hidden = !list.includes(document.activeElement) || !hasNext(document.activeElement);
+}
+export function nextField() {
+  const next = nextEmpty(document.activeElement);
+  if (next) next.focus();
+  else categoryActions.openCategories();
+}
+sheet.addEventListener('focusin', refreshNext);
+// Tapping Next keeps the keyboard up.
+sheet.addEventListener('mousedown', e => { if (e.target.closest('.next')) e.preventDefault(); });
 sheet.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || e.isComposing || e.target.id !== 'f-name') return;
-  const amount = sheet.querySelector('.entry .field:not([hidden]) .money-box input') || $('#f-amount');
-  if (!amount || amount.value) return;
+  if (e.key !== 'Enter' || e.isComposing || !textFields().includes(e.target)) return;
+  if (!hasNext(e.target)) return;
   e.preventDefault();
-  amount.focus();
+  nextField();
 });

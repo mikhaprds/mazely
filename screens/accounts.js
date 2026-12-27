@@ -7,7 +7,7 @@ import { lineChart } from '../ui/charts.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
 import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn, svg } from '../ui/icons.js';
-import { card, details, empty, figure, mergeInterest, muted, payWithLine, row, section, subHeader, txRow } from '../ui/parts.js';
+import { card, details, empty, figure, mergeInterest, muted, payWithLine, row, section, subHeader, track, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { chooseUsual, openForm, payWith } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
@@ -17,7 +17,7 @@ const isCard = a => a.type === 'card';
 
 // ---------- The list ----------
 // The balance, or the credit left on a card. What's due on it is in Bills. A card with no
-// limit saved shows all that's owed on it.
+// limit saved shows all that's owed on it. Home has these as rows, and Accounts as tiles.
 export function accountRow(a) {
   const base = { action: 'account', id: a.id, chip: accChip(a), title: a.name };
   if (!isCard(a)) {
@@ -29,6 +29,20 @@ export function accountRow(a) {
   return row({ ...base, note: `${money(a.limit)} limit`, amount: balanceMoney(available), small: 'left', tone: available < 0 ? 'bad' : '' });
 }
 
+function accountTile(a) {
+  const tile = (amount, tone, under = '') => `<button type="button" class="card tile account" data-a="account" data-id="${esc(a.id)}">${accChip(a)}<b>${esc(a.name)}</b><span class="sum num ${tone}">${balanceMoney(amount)}</span>${under}</button>`;
+  if (!isCard(a)) {
+    const balance = L.balance(state, a);
+    return tile(balance, balance < 0 ? 'bad' : '');
+  }
+  const { available, owed } = L.cardInfo(state, a, today);
+  if (available == null) return tile(owed, '', muted('owed'));
+  // The bar is how much is used. It would give the amount away while balances are hidden.
+  const used = state.settings.hide ? 0 : owed / a.limit * 100;
+  return tile(available, available < 0 ? 'bad' : '', muted(`left of ${money(a.limit)}`) + track(used));
+}
+const accountTiles = list => `<div class="tiles">${list.map(accountTile).join('')}</div>`;
+
 export function accountsScreen() {
   const list = accounts();
   if (!list.length) {
@@ -36,16 +50,12 @@ export function accountsScreen() {
     return `<div class="top"><h1>Accounts</h1></div>${empty('🏦', 'No accounts yet', 'Add cash, MariBank, GCash, and your credit cards.', button)}`;
   }
   const own = list.filter(isAsset), cards = list.filter(isCard);
-  const have = sum(own, a => L.balance(state, a));
-  const owe = sum(cards, a => Math.max(0, -L.balance(state, a)))
-    + sum(state.plans, p => L.planInfo(state, p).remaining)
-    + sum(state.debts.filter(d => d.dir === 'owe'), d => Math.max(0, L.debtLeft(state, d)));
-  const total = (label, amount) => `<div><span class="muted">${label}</span><br><b style="font-size:clamp(16px, 5.4vw, 20px);line-height:24px">${balanceMoney(amount)}</b></div>`;
+  // With only one, its own tile already says this.
+  const total = own.length > 1 ? `<span class="muted num">${balanceMoney(sum(own, a => L.balance(state, a)))}</span>` : '';
   return `<div class="top"><h1>Accounts</h1><div>${iconBtn('plus', 'editAccount', '', 'Add an account')}</div></div>
-    <div class="card pad facts num">${total('You have', have)}${total('You owe', owe)}</div>
-    ${own.length ? section('Cash and banks', card(own.map(accountRow).join(''))) : ''}
+    ${own.length ? section('Cash and banks', accountTiles(own), total) : ''}
+    ${cards.length ? section('Credit cards', accountTiles(cards)) : ''}
     ${incomeSection()}
-    ${cards.length ? section('Credit cards', card(cards.map(accountRow).join(''))) : ''}
     ${balanceChart()}`;
 }
 // All accounts together over time: cash and banks, minus what's owed on cards.
@@ -109,7 +119,9 @@ export function accountScreen() {
   const top = isCard(a) ? cardDetails(a) : assetDetails(a, list);
   const latest = mergeInterest(list).slice(0, 40).map(t => txRow(t, { date: true, here: a.id })).join('');
   const header = subHeader(esc(accName(a)), '', 'the last screen', iconBtn('edit', 'editAccount', a.id, 'Edit account'), 'back');
-  return header + top + (latest ? section('Transactions', card(latest)) : '');
+  if (latest) return header + top + section('Transactions', card(latest));
+  const text = isCard(a) ? 'What you buy with this card will show up here.' : 'Spending, income, and transfers will show up here.';
+  return `${header}${top}<section>${empty('🧾', 'No transactions yet', text, `<button class="btn" data-a="addHere" data-id="${esc(a.id)}">Add one</button>`)}</section>`;
 }
 
 // ---------- Add or edit ----------
