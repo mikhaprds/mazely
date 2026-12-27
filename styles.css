@@ -360,6 +360,15 @@ button.row:active {
   margin-top: 3px;
 }
 
+/* A small pencil after a title: tapping the row edits it. */
+.row .t > svg {
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  color: var(--ink-2);
+  vertical-align: -1px;
+}
+
 /* A row with a button right before the amount. The button lies on top of the row, next to
    an unseen copy of the amount, so it's in place whatever the amount's width is. */
 .and-icon {

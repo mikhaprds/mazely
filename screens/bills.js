@@ -3,10 +3,9 @@
 import * as L from '../logic.js';
 import { state, today, ui } from '../ui/state.js';
 import { render } from '../ui/router.js';
-import { when } from '../ui/format.js';
 import { accounts, isAsset, isCardFee } from '../ui/lookups.js';
 import { iconBtn } from '../ui/icons.js';
-import { card, dueRow, empty, joinLater, section, segmented } from '../ui/parts.js';
+import { card, dueRow, dueText, empty, joinLater, section, segmented } from '../ui/parts.js';
 import { incomeSection, isIncome, isSubscription, subscriptionsTab } from './recurring.js';
 import { payLaterTab } from './pay-later.js';
 import { utangTab } from './utang.js';
@@ -44,7 +43,7 @@ function allTab() {
   ].sort(byDate);
 
   const later = bills.filter(r => r.next > month).map(asDue).sort(byDate);
-  const content = (toPay.length ? section('To pay', card(toPay.map(x => dueRow(x, `Due ${when(x.date)}`)).join(''))) : '')
+  const content = (toPay.length ? section('To pay', card(toPay.map(x => dueRow(x, dueText(x))).join(''))) : '')
     + (later.length ? section('Later', card(later.map(x => dueRow(x)).join(''))) : '')
     + incomeSection();
   return content || `<section>${empty('🌤️', 'No bills yet', 'Add things like Netflix, Meralco, or rent. Your credit card bills show up here too.', '<button class="btn" data-a="addBill" data-id="expense">Add one</button>')}</section>`;

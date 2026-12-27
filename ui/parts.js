@@ -129,8 +129,10 @@ function doneRow(due) {
   if (due.income) label = 'Mark as received';
   else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) label = 'Mark as charged';
   const button = iconBtn('done', PAY_ACTION[due.kind], due.id, `${label}: ${dueName(due)}`);
-  return withButton(dueRow(due, due.income ? `Expected ${when(due.date)}` : `Due ${when(due.date)}`), button, money(due.amount));
+  return withButton(dueRow(due, due.income ? `Expected ${when(due.date)}` : dueText(due)), button, money(due.amount));
 }
+// A card's date can be a guess, until the real one is typed in.
+export const dueText = due => `Due ${due.about ? `around ${day(due.date)}` : when(due.date)}`;
 export const dueNow = need => (need.length ? section('Due now', card(joinLater(need, true).map(doneRow).join(''))) : '');
 // Tapping it opens what's due, where it can be paid. Income is never late.
 export function dueRow(due, note = day(due.date)) {

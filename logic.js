@@ -135,11 +135,41 @@ export function lastStatement(day, today) {
   const s = clampDay(y, m, day);
   return s <= today ? s : addMonths(today.slice(0, 8) + '01', -1, day);
 }
+// One month's statement: its real dates if they were typed in (`a.dates`), or else a guess
+// from the card's usual days. `month` is the usual statement day's month, like "2026-12".
+export function cardCycle(a, month) {
+  const first = month + '-01', statement = addMonths(first, 0, a.statementDay);
+  let due = addMonths(first, 0, a.dueDay);
+  if (due <= statement) due = addMonths(first, 1, a.dueDay);
+  const real = a.dates?.[month];
+  // It's only called a guess on cards whose dates are known to change.
+  return { month, statement, due, about: !real && Object.keys(a.dates || {}).length > 0, ...real };
+}
+// The latest statement and the one after it.
+function cardCycles(a, today) {
+  const at = n => cardCycle(a, addMonths(today.slice(0, 8) + '01', n).slice(0, 7));
+  // Next month's can come early, so it starts there.
+  let n = 1;
+  while (n > -3 && at(n).statement > today) n--;
+  return { last: at(n), next: at(n + 1) };
+}
+// Saves a statement's real dates, or goes back to the guess without them. The card's monthly
+// `fees` and corrections made on the statement stay on it when it moves to an earlier day.
+export function setCardDates(state, a, month, dates, fees = []) {
+  const before = cardCycle(a, month).statement;
+  a.dates = { ...a.dates };
+  if (dates) a.dates[month] = dates;
+  else delete a.dates[month];
+  const after = cardCycle(a, month).statement;
+  if (after >= before) return;
+  for (const t of state.tx) {
+    const onStatement = fees.some(r => r.id === t.recurringId) || (t.type === 'adjust' && t.accountId === a.id);
+    if (onStatement && t.date === before) t.date = after;
+  }
+  for (const r of fees) if (r.next === before && after.slice(0, 7) === before.slice(0, 7)) r.next = after;
+}
 export function cardInfo(state, a, today) {
-  const statement = lastStatement(a.statementDay, today);
-  const [y, m] = parts(statement);
-  let due = clampDay(y, m, a.dueDay);
-  if (due <= statement) due = addMonths(statement, 1, a.dueDay);
+  const { last, next } = cardCycles(a, today), { statement, due } = last;
   let billed = a.openDue + (a.unbilledDate <= statement ? a.openUnbilled : 0);
   let paid = 0;
   for (const t of state.tx) {
@@ -152,7 +182,8 @@ export function cardInfo(state, a, today) {
   return {
     statement, due, billed, remaining, owed,
     unbilled: owed - remaining,
-    nextStatement: addMonths(statement, 1, a.statementDay),
+    last, next,
+    nextStatement: next.statement,
     available: a.limit ? a.limit - owed : null,
     status: remaining <= 0 ? 'clear' : due < today ? 'overdue' : 'due',
   };
@@ -241,7 +272,7 @@ export const cardBills = (state, today) => state.accounts
   .filter(a => a.type === 'card' && !a.archived)
   .map(a => ({ card: a, info: cardInfo(state, a, today) }))
   .filter(({ info }) => info.remaining > 0)
-  .map(({ card, info }) => ({ kind: 'card', id: card.id, name: card.name, date: info.due, amount: info.remaining }));
+  .map(({ card, info }) => ({ kind: 'card', id: card.id, name: card.name, date: info.due, about: info.last.about, amount: info.remaining }));
 // What Home shows: due by today, and due in the next few days. Things that are
 // charged by themselves are left out.
 export function homeDues(state, today, days = 3) {

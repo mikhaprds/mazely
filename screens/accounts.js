@@ -5,7 +5,7 @@ import { commit, state, today, ui } from '../ui/state.js';
 import { open } from '../ui/router.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue, toInput } from '../ui/format.js';
 import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
-import { accChip, BANKS, iconBtn } from '../ui/icons.js';
+import { accChip, BANKS, iconBtn, svg } from '../ui/icons.js';
 import { card, empty, row, section, subHeader, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { accountOptions, openForm } from '../ui/form.js';
@@ -63,15 +63,21 @@ function figure(a, label, amount, bad) {
 // What's owed on a card is its last statement plus what's on the next one so far.
 function cardDetails(a) {
   const info = L.cardInfo(state, a, today), { billed, remaining, owed } = info;
-  const line = (title, note, amount, small = '', tone = '') => `<div class="row"><span class="grow"><span class="t">${title}</span>${note && `<span class="s num ${tone}">${note}</span>`}</span><span class="amt num ${tone}">${amount}${small && `<small>${small}</small>`}</span></div>`;
+  const inside = (title, note, amount, small = '', tone = '') => `<span class="grow"><span class="t">${title}</span><span class="s num ${tone}">${note}</span></span><span class="amt num ${tone}">${amount}${small && `<small>${small}</small>`}</span>`;
+  // Tapping a statement sets its real dates.
+  const statement = (cycle, ...rest) => {
+    const title = `${cycle.about ? 'Around ' : ''}${day(cycle.statement)} statement${svg('edit')}`;
+    return `<button type="button" class="row" data-a="statement" data-id="${cycle.month}${esc(a.id)}">${inside(title, ...rest)}</button>`;
+  };
+  const dueOn = cycle => `Due ${cycle.about ? 'around ' : ''}${day(cycle.due)}`;
   const late = info.status === 'overdue', paid = billed - remaining;
   const lines = [
     remaining
-      ? line(`${day(info.statement)} statement`, late ? dueFull(info.due) : `Due ${day(info.due)}`, balanceMoney(remaining), paid > 0 ? `${balanceMoney(paid)} paid` : '', late ? 'bad' : '')
-      : line(`${day(info.statement)} statement`, `Due ${day(info.due)}`, billed > 0 ? 'Paid' : 'Nothing due', billed > 0 ? balanceMoney(billed) : ''),
-    line(`${day(info.nextStatement)} statement`, `Due ${day(L.addMonths(info.due, 1, a.dueDay))}`, balanceMoney(Math.max(0, info.unbilled)), 'so far'),
+      ? statement(info.last, late ? dueFull(info.due) : dueOn(info.last), balanceMoney(remaining), paid > 0 ? `${balanceMoney(paid)} paid` : '', late ? 'bad' : '')
+      : statement(info.last, dueOn(info.last), billed > 0 ? 'Paid' : 'Nothing due', billed > 0 ? balanceMoney(billed) : ''),
+    statement(info.next, dueOn(info.next), balanceMoney(Math.max(0, info.unbilled)), 'so far'),
   ];
-  if (info.available != null) lines.push(line('Credit left', `Limit ${money(a.limit)}`, balanceMoney(info.available)));
+  if (info.available != null) lines.push(`<div class="row">${inside('Credit left', `Limit ${money(a.limit)}`, balanceMoney(info.available))}</div>`);
   const pay = owed > 0 ? `<button type="button" class="btn wide" style="margin-top:14px" data-a="payCard" data-id="${esc(a.id)}">Mark as paid</button>` : '';
   // A monthly fee adds itself to every statement, so there's nothing to do about it.
   const fees = cardFees(a).filter(fee => !(fee.auto && fee.freq === 'monthly')).map(feeRow).join('');
@@ -288,6 +294,33 @@ function correctBalance(a, amount, statement) {
     ...(statement && { time: '', endOfDay: true }),
   }));
 }
+// Some banks move a card's dates by a few days each month, so each statement can have its own.
+function statementForm(a, month) {
+  const { statement, due } = L.cardCycle(a, month), usual = L.cardCycle({ ...a, dates: null }, month).statement;
+  const fees = cardFees(a).filter(fee => fee.auto && fee.freq === 'monthly');
+  const save = (dates, message) => commit(() => L.setCardDates(state, a, month, dates, fees), message);
+  openForm({
+    title: `${day(statement)} statement`,
+    values: { statement, due },
+    fields: [
+      [{ key: 'statement', label: 'Statement date', type: 'date' }, { key: 'due', label: 'Due date', type: 'date' }],
+    ],
+    check(v) {
+      if (Math.abs(L.diffDays(usual, v.statement)) > 10) return { statement: `Pick a date within 10 days of ${day(usual)}.` };
+      const days = L.diffDays(v.statement, v.due);
+      return days < 1 || days > 45 ? { due: 'Pick a date within 45 days after the statement.' } : {};
+    },
+    danger: a.dates?.[month] && {
+      label: 'Go back to the usual days',
+      ask: 'Reset?',
+      run: () => {
+        close();
+        save(null, 'Back to the usual days');
+      },
+    },
+    save: v => save({ statement: v.statement, due: v.due }, 'Dates saved'),
+  });
+}
 function correctionForm(a) {
   const info = isCard(a) && L.cardInfo(state, a, today);
   // On statement day, everything owed is what was billed, so there's one choice.
@@ -348,4 +381,6 @@ export const accountActions = {
   account: d => open('account', d.id),
   editAccount: d => accountForm(d.id && byId('accounts', d.id)),
   correct: d => correctionForm(byId('accounts', d.id)),
+  // The id is the statement's month followed by the card's id.
+  statement: d => statementForm(byId('accounts', d.id.slice(7)), d.id.slice(0, 7)),
 };

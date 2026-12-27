@@ -3,10 +3,10 @@ import * as L from '../logic.js';
 import { esc } from '../ui/dom.js';
 import { commit, persist, setState, state, today, ui } from '../ui/state.js';
 import { go, open, render } from '../ui/router.js';
-import { balanceMoney, when } from '../ui/format.js';
+import { balanceMoney } from '../ui/format.js';
 import { accounts, isAsset, newest, sum } from '../ui/lookups.js';
 import { svg } from '../ui/icons.js';
-import { byDay, card, dueNow, dueRow, empty, joinLater, section } from '../ui/parts.js';
+import { byDay, card, dueNow, dueRow, dueText, empty, joinLater, section } from '../ui/parts.js';
 import { accountRow } from './accounts.js';
 
 const seeAll = (action, id) => `<button class="link" data-a="${action}"${id ? ` data-id="${id}"` : ''}>See all</button>`;
@@ -43,7 +43,7 @@ function accountGroups(list) {
 // name in older versions).
 function dues() {
   const { now, soon } = L.homeDues(state, today);
-  const rows = joinLater(soon).map(due => dueRow(due, `Due ${when(due.date)}`)).join('');
+  const rows = joinLater(soon).map(due => dueRow(due, dueText(due))).join('');
   const { hideDueNow, cashOnly } = state.settings;
   return (hideDueNow ? '' : dueNow(now)) + (rows && !cashOnly ? section('To pay', card(rows)) : '');
 }

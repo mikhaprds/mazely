@@ -35,7 +35,7 @@ function cardRows() {
     .sort((x, y) => (x.info.status === 'clear') - (y.info.status === 'clear') || (x.info.due < y.info.due ? -1 : 1))
     .map(({ a, info }) => {
       const late = info.status === 'overdue';
-      const note = info.status === 'clear' ? 'Nothing due' : late ? overdue(info.due) : day(info.due);
+      const note = info.status === 'clear' ? 'Nothing due' : late ? overdue(info.due) : (info.last.about ? 'Around ' : '') + day(info.due);
       return row({ action: 'account', id: a.id, chip: accChip(a), title: a.name, note, amount: money(info.remaining), late });
     }).join('');
 }
