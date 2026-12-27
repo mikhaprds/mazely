@@ -7,7 +7,7 @@ import { accName, accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor
 import { catChip, iconBtn, svg } from '../ui/icons.js';
 import { accLabel, accTag, card, details, doneTag, dueStatus, empty, figure, muted, row, section } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { fieldBox, openForm, payWith, typedValues, USUAL_PAY } from '../ui/form.js';
+import { amountPaid, fieldBox, knownAmount, openForm, payWith, typedValues, USUAL_PAY } from '../ui/form.js';
 import { accountForm, dayOfMonth } from './accounts.js';
 import { addDebt, debtFields } from './utang.js';
 
@@ -193,9 +193,9 @@ function recurringForm(r, kind = 'expense') {
     danger: r && { label: isCardFee(r) ? 'Remove this fee' : stopLabel(r), ask: isCardFee(r) ? 'Remove?' : 'Stop it?', run: () => stopRecurring(r) },
     save(v) {
       v.type ||= kind;
-      // The list it's in is what shows next. All has no subscriptions charged to a card.
-      const inSubs = isSubscription({ type: v.type, categoryId: v.cat }) && (ui.bills === 'subs' || L.onCard(state, v));
-      if (!r && !isIncome(v)) ui.bills = isUtang(v) ? 'utang' : inSubs ? 'subs' : ui.bills === 'other' ? 'other' : 'due';
+      // It stays on the list you added it from, if it belongs there, or else shows in All.
+      const kindNow = isSubscription({ type: v.type, categoryId: v.cat }) ? 'subs' : 'other';
+      if (!r && !isIncome(v)) ui.bills = isUtang(v) ? 'utang' : ui.bills === kindNow ? kindNow : 'due';
       return isUtang(v) ? addDebt({ ...v, accountId: v.debtAccount }) : saveRecurring(v);
     },
   });
@@ -226,19 +226,20 @@ function recurringForm(r, kind = 'expense') {
 
 // Marks a bill as paid, income as received, or a card's fee as charged.
 function confirmForm(r) {
-  const fee = isCardFee(r);
+  const fee = isCardFee(r), known = isSubscription(r) && L.amountOn(r);
   openForm({
     title: r.name,
+    saveLabel: isIncome(r) || fee ? 'Save' : 'Pay',
     values: { amount: L.amountOn(r), date: r.next < today ? r.next : today, accountId: r.accountId },
-    focus: 'amount',
+    focus: known ? '' : 'amount',
     fields: [
-      { key: 'amount', label: `Amount ${doneWord(r).toLowerCase()}`, type: 'money', required: true, big: true },
+      ...(known ? knownAmount(known) : [{ key: 'amount', label: `Amount ${doneWord(r).toLowerCase()}`, type: 'money', required: true, big: true }]),
       payWith(accounts(), { label: accountWord(r) }),
       { key: 'date', label: 'Date', type: 'date', max: today },
       { key: 's', type: 'html', html: `<button type="button" class="btn soft wide" data-a="skip" data-id="${esc(r.id)}">${fee ? 'It was waived' : 'Skip this one'}</button>` },
     ],
     save: v => commit(() => {
-      state.tx.push({ ...L.recurringTx(r, v.date, v.amount), accountId: v.accountId, time: timeFor(v.date) });
+      state.tx.push({ ...L.recurringTx(r, v.date, amountPaid(v, known)), accountId: v.accountId, time: timeFor(v.date) });
       moveToNext(r);
     }, fee ? `Added to what you owe on ${accOf(v.accountId).name}` : `${r.name} saved`),
   });

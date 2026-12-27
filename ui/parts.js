@@ -126,6 +126,23 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     tone: 'good',
   });
 }
+// What's in a card's payment, the newest first. Only the first few show until the rest are asked for.
+export function billItems({ cycle, isLast, items, before, fees, paid }) {
+  const line = (chip, title, note, amount) => `<div class="row">${chip}<span class="grow"><span class="t">${esc(title)}</span>${note ? `<span class="s">${esc(note)}</span>` : ''}</span><span class="amt num">${money(amount)}</span></div>`;
+  const entry = ({ tx, amount }) => {
+    const category = catOf(tx.categoryId), fixed = tx.type === 'adjust';
+    return line(fixed ? emoji('⚖️') : catChip(category), fixed ? 'Balance corrected' : nameOf(tx) || category.name, day(tx.date), amount);
+  };
+  const rows = [
+    ...fees.map(r => line(catChip(catOf(r.categoryId)), r.name, day(r.next), r.amount)),
+    ...items.map(entry),
+    ...(before ? [line(emoji('🧾'), 'Owed from before', '', before)] : []),
+  ];
+  const first = rows.length > 7 ? 5 : rows.length, more = rows.length - first;
+  const rest = more ? `<div id="bill-rest" hidden>${rows.slice(first).join('')}</div><button type="button" class="more-items" data-a="moreItems">Show ${more} more</button>` : '';
+  const settled = paid ? line(emoji(svg('swap')), 'Already paid', '', -paid) : '';
+  return `<fieldset class="field items"><legend>${cycle.about ? 'Around ' : ''}${day(cycle.statement)} statement${isLast ? '' : ' so far'}</legend><div class="card">${rows.slice(0, first).join('')}${rest}${settled}</div></fieldset>`;
+}
 // Interest is one entry per account each month, on the latest day it was
 // added, so it doesn't bury everything else.
 export function mergeInterest(list) {

@@ -1146,6 +1146,21 @@ input:focus-visible + .switch {
   margin-top: 8px;
 }
 
+/* What's in a card's payment */
+.field.items {
+  margin: 0;
+}
+
+.more-items {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+
 /* A ring around an icon, showing how much is paid. */
 .ring {
   position: relative;

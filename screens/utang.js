@@ -131,6 +131,7 @@ function paymentForm(debt) {
   const left = L.debtLeft(state, debt), own = accounts(isAsset);
   openForm({
     title: paymentTitle(debt),
+    saveLabel: iOwe(debt) ? 'Pay' : 'Collect',
     values: { how: 'all', date: today, accountId: own[0]?.id || '' },
     fields: [
       { key: 'how', label: 'How much?', type: 'seg', options: [['all', `All ${money(left)}`], ['part', 'Part of it']] },

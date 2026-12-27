@@ -4,12 +4,13 @@ import * as L from '../logic.js';
 import { $, esc, sheet, toast } from '../ui/dom.js';
 import { commit, forgetUndo, persist, state, today, ui } from '../ui/state.js';
 import { day, groupDigits, money, toInput } from '../ui/format.js';
-import { accOf, accounts, byId, cardFees, catOf, isAsset, nameOf, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
+import { accOf, accounts, byId, cardFees, catOf, isAsset, nameOf, newest, newTx, noteOf, payFrom, PROVIDERS, providersInUse, timeFor } from '../ui/lookups.js';
 import { catChip, emoji, iconChip, iconOf, laterChip, svg } from '../ui/icons.js';
+import { billItems } from '../ui/parts.js';
 import { close, reveal } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
 import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
-import { accountOptions, form, openForm, payWith, showChosen, typedValues } from '../ui/form.js';
+import { accountOptions, amountPaid, form, knownAmount, openForm, payWith, showChosen, typedValues } from '../ui/form.js';
 import { accountForm, editCorrection } from './accounts.js';
 import { newPlanDefaults } from './pay-later.js';
 import { addDebt, addPayment, debtForm, editDebtPayment, openDebts, showDebt } from './utang.js';
@@ -370,17 +371,22 @@ function payCard(card) {
   }
   // In Bills, a card's next bill already has its fee. On the card's page, it's only what's owed now.
   const { info: { remaining, owed }, amount } = L.nextCardBill(state, card, today, cardFees(card));
+  const known = remaining || (ui.tab === 'bills' ? amount : owed);
+  const parts = L.cardBillItems(state, card, today, ui.tab === 'bills' ? cardFees(card) : []);
+  parts.items.sort((a, b) => newest(a.tx, b.tx));
   openForm({
+    page: true,
+    saveLabel: 'Pay',
     title: `${card.name} bill`,
-    values: { amount: remaining || (ui.tab === 'bills' ? amount : owed), accountId: (payFrom(card) || own[0]).id, date: today },
-    focus: 'amount',
+    values: { amount: known, accountId: (payFrom(card) || own[0]).id, date: today },
     fields: [
-      { key: 'amount', label: 'Amount paid', type: 'money', required: true, big: true },
+      ...knownAmount(known),
+      { key: 'items', type: 'html', html: billItems(parts) },
       payWith(own),
       { key: 'date', label: 'Date', type: 'date', max: today },
       { key: 'fee', label: 'Transfer fee, if any', type: 'money' },
     ],
-    save: v => saveTransaction({ ...v, kind: 'transfer', fromId: v.accountId, toId: card.id, time: timeFor(v.date) }),
+    save: v => saveTransaction({ ...v, amount: amountPaid(v, known), kind: 'transfer', fromId: v.accountId, toId: card.id, time: timeFor(v.date) }),
   });
 }
 export const transactionActions = {
@@ -396,4 +402,8 @@ export const transactionActions = {
     transactionForm();
   },
   payCard: d => payCard(byId('accounts', d.id)),
+  moreItems: () => {
+    $('#bill-rest').hidden = false;
+    $('[data-a=moreItems]').remove();
+  },
 };

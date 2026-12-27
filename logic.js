@@ -224,6 +224,26 @@ export function cardInfo(state, a, today) {
   };
 }
 
+// What a card's bill is made of: its entries, what was owed `before` them, the `fees` still to come,
+// and what's `paid` already. Together they're the bill's amount. It's the last statement, or once
+// that's paid, what's on the next one so far.
+export function cardBillItems(state, a, today, fees = []) {
+  const { last, next, billed, remaining, owed } = cardInfo(state, a, today), isLast = remaining > 0;
+  const before = addMonths(last.month + '-01', -1).slice(0, 7), from = isLast ? cardCycle(a, before).statement : last.statement;
+  const isPayment = t => t.type === 'transfer' && t.toAccountId === a.id;
+  const items = state.tx.filter(t => t.date > from && (!isLast || t.date <= last.statement) && !isPayment(t) && deltaFor(t, a))
+    .map(t => ({ tx: t, amount: -deltaFor(t, a) }));
+  const rest = (isLast ? billed : owed) - items.reduce((all, x) => all + x.amount, 0);
+  return {
+    cycle: isLast ? last : next,
+    isLast,
+    items,
+    before: Math.max(0, rest),
+    fees: isLast ? [] : fees.filter(r => r.next <= next.statement),
+    paid: (isLast ? billed - remaining : 0) + Math.max(0, -rest),
+  };
+}
+
 // A card's bill that hasn't come yet: what's on it so far, and the card's own `fees` that will
 // be added by then. A late fee isn't marked as charged yet, so it still counts.
 export function nextCardBill(state, a, today, fees = []) {

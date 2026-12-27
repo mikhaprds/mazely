@@ -39,6 +39,7 @@ import { glide, smooth } from './motion.js';
 import { accName } from './lookups.js';
 import { accChip, svg, tint } from './icons.js';
 import { askFirst, close, show } from './sheet.js';
+import { figure, muted } from './parts.js';
 import { addPendingCategories, categoryActions, categoryField, categoryDrawer, refreshSubcategories } from './category-field.js';
 import { iconField, refreshIcon } from './icon-field.js';
 
@@ -62,6 +63,21 @@ export function chooseUsual({ list, accountId, save }) {
     save: v => save(v.accountId),
   });
 }
+
+// An amount that's known already, like a subscription's or a card's bill, is shown and not asked for.
+// Only "Change amount" opens the field. `amountPaid` is the one to save.
+export const knownAmount = amount => [
+  { key: 'known', type: 'html', showIf: v => v.other !== 'yes', html: `${figure(money(amount), muted('You paid'), '<div><button type="button" class="link" data-a="otherAmount">Change amount</button></div>')}<input type="hidden" name="other">` },
+  { key: 'amount', label: 'Amount paid', type: 'money', required: true, big: true, showIf: v => v.other === 'yes' },
+];
+export const amountPaid = (v, known) => v.amount ?? known;
+export const formActions = {
+  otherAmount: () => {
+    sheet.querySelector('[name=other]').value = 'yes';
+    refreshForm();
+    $('#f-amount').select();
+  },
+};
 
 // ---------- Drawing ----------
 const INPUT_TYPE = {

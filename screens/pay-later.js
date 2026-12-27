@@ -192,6 +192,7 @@ function payForm(provider, end) {
   openForm({
     page: true,
     title: `${provider} payment`,
+    saveLabel: 'Pay',
     values: { how: 'bill', date: today, accountId: billed[0]?.plan.accountId },
     fields: [
       { key: 'total', type: 'html', html: figure('<span id="pay-total" aria-live="polite"></span>', muted('You paid')) },
@@ -222,6 +223,7 @@ function payForm(provider, end) {
 function payOneForm(plan) {
   openForm({
     title: splitPlan(plan)[1],
+    saveLabel: 'Pay',
     values: { date: today, accountId: plan.accountId },
     fields: [
       { key: 'total', type: 'html', html: figure(money(plan.amount), muted('You paid')) },
