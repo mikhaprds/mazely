@@ -2558,6 +2558,25 @@ section:has([data-a=seeAccounts]) + .tiles {
   gap: 8px;
 }
 
+.tile .head > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0 -4px 0 auto; /* the arrow's tip lines up with the edge of the text */
+  color: var(--ink-2);
+}
+
+/* The smallest phones need the room for the arrow. */
+@media (max-width: 350px) {
+  .tile:not(.account) {
+    padding-inline: 12px;
+  }
+
+  .tile .head {
+    gap: 4px;
+  }
+}
+
 .tile .chip {
   width: 24px;
   height: 24px;

@@ -4,7 +4,7 @@ import * as L from '../logic.js';
 import { state, today, ui } from '../ui/state.js';
 import { render } from '../ui/router.js';
 import { day, money } from '../ui/format.js';
-import { accounts, byId, isAsset, isCardFee, providerOf, sum } from '../ui/lookups.js';
+import { accounts, byId, isAsset, providerOf, sum } from '../ui/lookups.js';
 import { iconBtn } from '../ui/icons.js';
 import { card, doneRow, dueRow, dueText, empty, section, segmented } from '../ui/parts.js';
 import { isIncome, isSubscription, subscriptionsTab } from './recurring.js';
@@ -26,8 +26,6 @@ export function billsScreen() {
   return `<div class="top"><h1>Bills</h1>${add ? `<div>${add}</div>` : ''}</div>${segmented('bills', TABS, ui.bills)}${content()}`;
 }
 
-// A card's monthly fee adds itself to every statement, so it's already in the card's bill.
-const inCardBill = r => isCardFee(r) && r.auto && r.freq === 'monthly';
 // Short names, so it's clear what kind of thing each one is: "BPI card", "SPayLater".
 function named(due) {
   if (due.kind === 'card') return { ...due, name: `${due.name} card` };
@@ -39,7 +37,7 @@ function named(due) {
 function toPayTab() {
   const { overdue, upcoming } = unpaid(), week = L.addDays(today, 7), month = L.addDays(today, DAYS);
   const soon = upcoming.filter(x => x.date <= week), after = upcoming.filter(x => x.date > week);
-  const bills = state.recurring.filter(r => !isIncome(r) && !inCardBill(r)).sort((a, b) => (a.next < b.next ? -1 : 1));
+  const bills = state.recurring.filter(r => !isIncome(r)).sort((a, b) => (a.next < b.next ? -1 : 1));
   const asDue = r => ({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: r.amount });
   // One-time ones on a card still wait to be marked as paid. The rest are added to its bill.
   const onCard = r => L.onCard(state, r) && r.freq !== 'once';

@@ -5,7 +5,7 @@ import { state, today, ui } from '../ui/state.js';
 import { go } from '../ui/router.js';
 import { money } from '../ui/format.js';
 import { isCardFee, sum } from '../ui/lookups.js';
-import { emoji } from '../ui/icons.js';
+import { emoji, svg } from '../ui/icons.js';
 import { joinLater } from '../ui/parts.js';
 
 export const DAYS = 30;
@@ -41,7 +41,7 @@ export function tiles() {
   const tile = ([id, icon, title]) => {
     const isUtang = id === 'owed' || id === 'owe', list = isUtang ? openDebts(id) : { upcoming, overdue }[id];
     const amount = isUtang ? sum(list, x => x) : total(list), tone = id === 'overdue' ? 'bad' : '';
-    return `<button type="button" class="card tile" data-a="${isUtang ? 'utang' : 'dues'}" data-id="${id}"><span class="head">${emoji(icon)}<b>${title}</b></span><span class="sum num ${amount ? tone : 'none'}">${money(amount)}</span></button>`;
+    return `<button type="button" class="card tile" data-a="${isUtang ? 'utang' : 'dues'}" data-id="${id}"><span class="head">${emoji(icon)}<b>${title}</b>${svg('right')}</span><span class="sum num ${amount ? tone : 'none'}">${money(amount)}</span></button>`;
   };
   return `<section class="tiles">${shown.map(tile).join('')}</section>`;
 }
