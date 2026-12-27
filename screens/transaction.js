@@ -9,7 +9,7 @@ import { catChip, emoji, laterChip, svg } from '../ui/icons.js';
 import { close } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
 import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
-import { accountOptions, form, openForm, showChosen, typedValues } from '../ui/form.js';
+import { accountOptions, form, openForm, payWith, showChosen, typedValues } from '../ui/form.js';
 import { accountForm, editCorrection } from './accounts.js';
 import { newPlanDefaults } from './pay-later.js';
 import { addDebt, addPayment, debtForm, editDebtPayment, openDebts, showDebt } from './utang.js';
@@ -41,9 +41,8 @@ function utangOptions() {
   return all;
 }
 
-// `tx` is the entry to edit. `cardPayment` is what's filled in when paying a card,
-// which is short enough for a drawer.
-export function transactionForm(tx, cardPayment) {
+// `tx` is the entry to edit.
+export function transactionForm(tx) {
   if (!accounts().length) {
     accountForm();
     return toast('Add an account first.');
@@ -71,7 +70,6 @@ export function transactionForm(tx, cardPayment) {
     utangAccount: (from.find(a => a.id === lastAccount) || from[0])?.id,
     collectFrom: openDebts('owed')[0]?.id,
     payBackTo: openDebts('owe')[0]?.id,
-    ...cardPayment,
   };
   if (tx) {
     Object.assign(values, {
@@ -96,11 +94,11 @@ export function transactionForm(tx, cardPayment) {
   const isLoan = v => isUtang(v) && ['lent', 'borrowed'].includes(v.utang), isUtangKind = kind => v => isUtang(v) && v.utang === kind;
   // Which one is being collected or paid back.
   const debtIn = v => isUtang(v) && !isLoan(v) && byId('debts', v.utang === 'collected' ? v.collectFrom : v.payBackTo);
-  const canPayLater = !tx && !cardPayment;
+  const canPayLater = !tx;
   const onLater = v => isExpense(v) && !!v.accountId?.startsWith(LATER);
   const notLater = v => !onLater(v);
   const canTransfer = from.length && state.accounts.length > 1;
-  const kinds = [['expense', 'Expense'], ['income', 'Income'], ...(canTransfer ? [['transfer', 'Transfer']] : []), ...(!tx && !cardPayment && from.length ? [['utang', 'Utang']] : [])];
+  const kinds = [['expense', 'Expense'], ['income', 'Income'], ...(canTransfer ? [['transfer', 'Transfer']] : []), ...(!tx && from.length ? [['utang', 'Utang']] : [])];
   // Cards and pay later are paid for later, so they're on a second line together.
   const cards = from.length ? all.filter(a => !isAsset(a)) : [];
   const secondLine = [...accountOptions(cards), ...(canPayLater ? payLaterOptions() : [])];
@@ -124,11 +122,11 @@ export function transactionForm(tx, cardPayment) {
   openForm({
     page: true,
     isNew: !tx,
-    title: cardPayment ? cardPayment.title : tx ? 'Edit transaction' : 'Add transaction',
+    title: tx ? 'Edit transaction' : 'Add transaction',
     values,
-    focus: cardPayment ? 'amount' : tx ? null : 'name',
+    focus: tx ? null : 'name',
     fields: [
-      ...(cardPayment ? [] : [{ key: 'kind', label: 'Type', type: 'seg', options: kinds, hideLabel: true }]),
+      { key: 'kind', label: 'Type', type: 'seg', options: kinds, hideLabel: true },
       { key: 'utang', label: 'What happened', type: 'pills', options: utangOptions(), hideLabel: true, showIf: isUtang },
       { key: 'collectFrom', label: 'From', type: 'pills', options: openDebts('owed').map(owedPill), showIf: isUtangKind('collected') },
       { key: 'payBackTo', label: 'To', type: 'pills', options: openDebts('owe').map(owedPill), showIf: isUtangKind('repaid') },
@@ -304,12 +302,17 @@ function payCard(card) {
     return toast('Add the account you pay from first.');
   }
   const { remaining, owed } = L.cardInfo(state, card, today);
-  transactionForm(null, {
+  openForm({
     title: `${card.name} bill`,
-    kind: 'transfer',
-    amount: remaining || owed,
-    fromId: (payFrom(card) || own[0]).id,
-    toId: card.id,
+    values: { amount: remaining || owed, accountId: (payFrom(card) || own[0]).id, date: today },
+    focus: 'amount',
+    fields: [
+      { key: 'amount', label: 'Amount paid', type: 'money', required: true, big: true },
+      payWith(own),
+      { key: 'date', label: 'Date', type: 'date', max: today },
+      { key: 'fee', label: 'Transfer fee, if any', type: 'money' },
+    ],
+    save: v => saveTransaction({ ...v, kind: 'transfer', fromId: v.accountId, toId: card.id, time: timeFor(v.date) }),
   });
 }
 export const transactionActions = {

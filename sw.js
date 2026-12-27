@@ -1,7 +1,7 @@
 // Keeps a copy of the app on the phone so it opens without signal.
 // Change VERSION whenever any file changes, so phones pick up the update, and add
 // new files to the lists below.
-const VERSION = 'kinsenas-98';
+const VERSION = 'kinsenas-106';
 
 const UI = ['category-field', 'category-match', 'dom', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'mouse-drag', 'over-form', 'parts', 'phosphor', 'router', 'sheet', 'state', 'swipe-back'];
 const SCREENS = ['accounts', 'bills', 'categories', 'home', 'pay-later', 'recurring', 'settings', 'spending', 'transaction', 'utang'];

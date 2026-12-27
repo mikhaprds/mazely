@@ -47,7 +47,7 @@ function allTab() {
   const charged = all.filter(r => L.onCard(state, r) && !isSubscription(r)).map(asDue).sort(byDate);
   const content = (toPay.length ? section('To pay', card(toPay.map(x => dueRow(x, dueText(x))).join(''))) : '')
     + (later.length ? section('Later', card(later.map(x => dueRow(x)).join(''))) : '')
-    + (charged.length ? section('Charged to cards', card(charged.map(x => dueRow(x)).join(''))) : '');
+    + (charged.length ? section('On your credit cards', card(charged.map(x => dueRow(x)).join(''))) : '');
   if (content) return content;
   if (all.length || state.plans.some(p => L.planInfo(state, p).left)) return `<section>${empty('🌤️', 'Nothing to pay', 'What goes on your cards is in the other tabs.')}</section>`;
   return `<section>${empty('🌤️', 'No bills yet', 'Add things like Netflix, Meralco, or rent. Your credit card bills show up here too.', '<button class="btn" data-a="addBill" data-id="expense">Add one</button>')}</section>`;

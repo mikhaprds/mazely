@@ -2,8 +2,8 @@
 import * as L from '../logic.js';
 import { esc } from './dom.js';
 import { state, today } from './state.js';
-import { day, money, overdue, plural, weekday, when } from './format.js';
-import { accName, accOf, byId, catOf, nameOf, parentOf, providerOf, splitPlan, sum } from './lookups.js';
+import { day, dueFull, money, overdue, plural, weekday, when } from './format.js';
+import { accName, accOf, byId, catOf, isCardFee, nameOf, parentOf, providerOf, splitPlan, sum } from './lookups.js';
 import { accChip, catChip, dueChip, emoji, iconBtn, iconOf, iconSrc, svg } from './icons.js';
 
 // ---------- Basics ----------
@@ -25,6 +25,27 @@ export const subHeader = (title, backTo, backLabel, extra = '', action = 'tab') 
 
 // The arrow that opens a category's subcategories.
 export const openArrow = (c, open) => `<button class="arrow" data-a="openCat" data-id="${esc(c.id)}" aria-expanded="${open}" aria-label="${esc(c.name)} subcategories">${svg('down')}</button>`;
+
+// ---------- Details ----------
+// The top of anything's own page or pop-up: the amount, and what it is or when it's due.
+// `more` goes under that.
+export const figure = (amount, status, more = '') => `<div class="figure"><b class="num">${amount}</b>${status}${more}</div>`;
+export const muted = text => `<span class="muted">${text}</span>`;
+export const doneTag = text => `<span class="done">${svg('check')}${text}</span>`;
+export const dueStatus = date => (date < today ? `<span class="bad">${dueFull(date)}</span>` : muted(dueFull(date)));
+// The details under it: what each one is on the left, and its value on the right. Each can
+// have smaller text under it, and one with an `action` can be tapped.
+export function details(lines) {
+  const small = (text, tone = '') => (text ? `<small class="${tone}">${text}</small>` : '');
+  const line = ({ label, note, value, under, tone, action, id }) => {
+    const content = `<span>${label}${small(note, tone)}</span><span class="value num ${tone || ''}"><span>${value}</span>${small(under)}</span>`;
+    return action ? `<button type="button" data-a="${action}" data-id="${esc(id)}">${content}</button>` : `<div>${content}</div>`;
+  };
+  return `<div class="card details">${lines.filter(Boolean).map(line).join('')}</div>`;
+}
+export const accLabel = a => accChip(a) + esc(accName(a));
+// The usual account something is paid with. Tapping it chooses another.
+export const payWithLine = (action, id, account, label = 'Pay with') => ({ action, id, label: label + svg('edit'), value: account ? accLabel(account) : 'Choose' });
 
 // ---------- Badges ----------
 export const withIcon = c => (iconSrc(iconOf(c)) ? `${catChip(c)}<span>${esc(c.name)}</span>` : `<span>${esc(`${iconOf(c)} ${c.name}`)}</span>`);
@@ -140,7 +161,7 @@ const PAY_ACTION = { recurring: 'confirm', plan: 'payPlan', later: 'payLater', d
 function doneRow(due) {
   let label = 'Mark as paid';
   if (due.income) label = 'Mark as received';
-  else if (due.kind === 'recurring' && L.onCard(state, byId('recurring', due.id))) label = 'Mark as charged';
+  else if (due.kind === 'recurring' && isCardFee(byId('recurring', due.id))) label = 'Mark as charged';
   const button = iconBtn('done', PAY_ACTION[due.kind], due.id, `${label}: ${dueName(due)}`);
   return withButton(dueRow(due, due.income ? `Expected ${when(due.date)}` : dueText(due)), button, money(due.amount));
 }

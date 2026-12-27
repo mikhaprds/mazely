@@ -2,10 +2,10 @@
 import * as L from '../logic.js';
 import { $, esc } from '../ui/dom.js';
 import { commit, state, today } from '../ui/state.js';
-import { day, dueFull, isLate, money, overdue } from '../ui/format.js';
+import { day, isLate, money, overdue } from '../ui/format.js';
 import { accounts, byId, isAsset, newest, newTx, sum, timeFor } from '../ui/lookups.js';
 import { emoji, ring } from '../ui/icons.js';
-import { card, empty, row, section, track, txRow } from '../ui/parts.js';
+import { card, details, doneTag, dueStatus, empty, figure, muted, row, section, track, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { accountOptions, openForm, refreshForm } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
@@ -46,13 +46,16 @@ function debtRow({ debt, left }) {
 export function showDebt(debt) {
   const left = L.debtLeft(state, debt), open = left > 0, paid = debt.amount - left;
   const history = state.tx.filter(t => t.debtId === debt.id).sort(newest);
-  const label = !open ? 'Settled' : iOwe(debt) ? 'Left to pay back' : 'Left to collect';
-  const due = debt.due && open ? `<span class="${isLate(debt.due) ? 'bad' : 'muted'}">${dueFull(debt.due)}</span>` : '';
-  const progress = open && paid > 0 ? `${track(paid / debt.amount * 100)}<span class="muted num">${money(paid)} of ${money(debt.amount)} ${iOwe(debt) ? 'paid back' : 'collected'}</span>` : '';
-  const pay = open ? `<button type="button" class="btn wide" data-a="payDebt" data-id="${esc(debt.id)}">Mark as ${iOwe(debt) ? 'paid back' : 'collected'}</button>` : '';
-  show(debt.person, `<div class="figure"><span class="muted">${label}</span><b class="num">${money(Math.max(0, left))}</b>${due}${progress}</div>
-    ${pay}
-    ${history.length ? section('History', card(history.map(t => txRow(t, { date: true, settling: true })).join(''))) : ''}`, { edit: ['editDebt', debt.id] });
+  const back = iOwe(debt) ? 'Paid back' : 'Collected', pay = `<button type="button" class="btn wide" data-a="payDebt" data-id="${esc(debt.id)}">Mark as ${back.toLowerCase()}</button>`;
+  const status = !open ? doneTag(back) : debt.due ? dueStatus(debt.due) : muted(`Left to ${iOwe(debt) ? 'pay back' : 'collect'}`);
+  show(debt.person, `${figure(money(open ? left : debt.amount), status, open && paid > 0 ? track(paid / debt.amount * 100) : '')}
+    ${details([
+      { label: iOwe(debt) ? 'You borrowed' : 'You lent', note: day(debt.date), value: money(debt.amount) },
+      open && paid > 0 && { label: back, value: money(paid) },
+      debt.note && { label: 'Note', value: esc(debt.note) },
+    ])}
+    ${open ? pay : ''}
+    ${history.length ? section('Transactions', card(history.map(t => txRow(t, { date: true, settling: true })).join(''))) : ''}`, { edit: ['editDebt', debt.id] });
 }
 
 // Also used when adding one, in recurring.js. `showIf` says when they show there.
@@ -92,7 +95,7 @@ export function debtForm(debt) {
       },
     },
     save: v => commit(() => {
-      Object.assign(debt, details(v));
+      Object.assign(debt, typedDebt(v));
       for (const t of state.tx) if (t.debtId === debt.id && t.role === 'pay') t.sign = iOwe(debt) ? -1 : 1;
       state.tx = state.tx.filter(t => t !== start);
       if (!v.debtAccount) return;
@@ -101,11 +104,11 @@ export function debtForm(debt) {
     }, 'Changes saved'),
   });
 }
-const details = v => ({ dir: v.dir, person: v.person, amount: v.amount, date: v.date, due: v.due, note: v.note });
+const typedDebt = v => ({ dir: v.dir, person: v.person, amount: v.amount, date: v.date, due: v.due, note: v.note });
 // The money moving when it was lent or borrowed.
 const loanTx = (debt, more) => newTx({ type: 'debt', role: 'start', debtId: debt.id, sign: iOwe(debt) ? 1 : -1, amount: debt.amount, date: debt.date, ...more });
 export function addDebt(v) {
-  const debt = { id: L.uid(), ...details(v) };
+  const debt = { id: L.uid(), ...typedDebt(v) };
   commit(() => {
     state.debts.push(debt);
     if (v.accountId) state.tx.push(loanTx(debt, { time: v.time ?? timeFor(v.date), accountId: v.accountId }));
@@ -130,7 +133,7 @@ function paymentForm(debt) {
     fields: [
       { key: 'how', label: 'How much?', type: 'seg', options: [['all', `All ${money(left)}`], ['part', 'Part of it']] },
       { key: 'amount', label: 'Amount paid', type: 'money', required: true, big: true, placeholder: '0', hideLabel: true, hint: `Out of ${money(left)} left.`, showIf: v => v.how === 'part' },
-      { key: 'accountId', label: iOwe(debt) ? 'From' : 'Goes to', type: 'pills', optional: true, options: [...accountOptions(own), NO_ACCOUNT] },
+      { key: 'accountId', label: iOwe(debt) ? 'Pay with' : 'Goes to', type: 'pills', optional: true, options: [...accountOptions(own), NO_ACCOUNT] },
       { key: 'date', label: 'Date', type: 'date', max: today },
     ],
     onInput(key, value) {
@@ -150,7 +153,7 @@ export function editDebtPayment(tx) {
     values: { amount: tx.amount, accountId: tx.accountId || '', date: tx.date, time: L.timeOf(tx) },
     fields: [
       { key: 'amount', label: 'Amount paid', type: 'money', required: true, big: true, hideLabel: true, hint: `This can be up to ${money(most)}.` },
-      { key: 'accountId', label: iOwe(debt) ? 'From' : 'Goes to', type: 'pills', optional: true, options: [...accountOptions(own), NO_ACCOUNT] },
+      { key: 'accountId', label: iOwe(debt) ? 'Pay with' : 'Goes to', type: 'pills', optional: true, options: [...accountOptions(own), NO_ACCOUNT] },
       dateAndTime(),
     ],
     check: v => (v.amount > most ? { amount: `That's more than the ${money(most)} left to pay.` } : inFuture(v)),

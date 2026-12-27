@@ -104,6 +104,7 @@ input,
 select {
   font: inherit;
   color: inherit;
+  word-spacing: inherit;
 }
 
 button {
@@ -419,7 +420,6 @@ button.row:active {
   height: 15px;
 }
 
-.settled,
 .center {
   text-align: center;
 }
@@ -494,7 +494,8 @@ button.row:active {
   border-radius: 50%;
 }
 
-.tag .badge {
+.tag .badge,
+.details .badge {
   display: none;
 }
 
@@ -1881,19 +1882,75 @@ dialog.page {
   font-weight: 700;
   letter-spacing: -.02em;
 }
-/* The account a bill is paid with */
-.figure .tag {
-  height: 30px;
-  margin-top: 12px;
-  padding: 0 12px 0 7px;
-  gap: 7px;
-  border-radius: 15px;
-  font-size: 14px;
+
+/* Details under the amount: what each one is on the left, and its value on the right */
+.details {
+  margin-bottom: 14px;
 }
 
-.figure .tag .chip {
-  width: 20px;
-  height: 20px;
+.details > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 46px;
+  padding: 7px 16px;
+  position: relative;
+}
+
+.details > * + *::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.details > button:active {
+  background: var(--fill);
+}
+
+.details > * > :first-child {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.details > * > :first-child svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+
+.details .value {
+  min-width: 0;
+  font-weight: 500;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.details .value > span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.details small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.details small:not(.bad) {
+  color: var(--ink-2);
+}
+
+.details .chip {
+  width: 22px;
+  height: 22px;
   font-size: 14px;
 }
 

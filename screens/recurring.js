@@ -2,12 +2,12 @@
 import * as L from '../logic.js';
 import { esc, toast } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
-import { day, dueFull, dueWhen, isLate, money, overdue } from '../ui/format.js';
-import { accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor } from '../ui/lookups.js';
-import { accChip, catChip, iconBtn, svg } from '../ui/icons.js';
-import { card, empty, row, section } from '../ui/parts.js';
+import { day, dueWhen, isLate, money, overdue } from '../ui/format.js';
+import { accName, accOf, accounts, byId, catOf, isAsset, isCardFee, sum, timeFor } from '../ui/lookups.js';
+import { catChip, iconBtn } from '../ui/icons.js';
+import { accLabel, card, details, doneTag, dueStatus, empty, figure, muted, payWithLine, row, section } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { accountOptions, openForm, typedValues } from '../ui/form.js';
+import { chooseUsual, fieldBox, openForm, payWith, typedValues } from '../ui/form.js';
 import { accountForm, dayOfMonth } from './accounts.js';
 import { addDebt, debtFields } from './utang.js';
 
@@ -19,8 +19,7 @@ export function isSubscription(r) {
   return !isIncome(r) && (category.id === 'subs' || category.parentId === 'subs');
 }
 const late = r => !isIncome(r) && isLate(r.next);
-const doneWord = r => (isIncome(r) ? 'Received' : L.onCard(state, r) ? 'Charged' : 'Paid');
-const doneTag = text => `<span class="done">${svg('check')}${text}</span>`;
+const doneWord = r => (isIncome(r) ? 'Received' : isCardFee(r) ? 'Charged' : 'Paid');
 
 // Anything that repeats, and when it's next. Payments already made are in the transactions.
 function recurringRow(r) {
@@ -62,16 +61,25 @@ export function subscriptionsTab() {
   return total ? section(`<span class="num">${total}</span>`, rows) : `<section>${rows}</section>`;
 }
 
+const accountWord = r => (isIncome(r) ? 'Goes to' : isCardFee(r) ? 'Charged to' : 'Pay with');
+// The amount and whether it's paid come first, then the details. Once it's paid, the amount
+// is what was really paid.
 function showBill(r) {
-  const income = isIncome(r), paid = L.settledBy(state, r, today), id = esc(r.id), word = doneWord(r).toLowerCase();
-  const account = accOf(r.accountId), how = income ? 'Goes to' : isAsset(account) ? 'Paid from' : 'Charged to';
-  const status = paid ? `<p class="settled">${doneTag(`${doneWord(r)} ${day(paid.date)}`)}</p>` : '';
-  const due = income ? `Expected ${dueWhen(r.next)}` : dueFull(r.next);
-  const top = `<div class="figure"><span class="muted ${late(r) ? 'bad' : ''}">${paid ? `Next ${dueWhen(r.next)}` : due}</span><b class="num">${money(r.amount)}</b><span class="muted">${REPEATS[r.freq]}${r.auto ? ', logged for you' : ''}</span><div><span class="tag">${accChip(account)}<span>${how} ${esc(account.name)}</span></span></div></div>`;
-  // Once this one is paid, the button says which one it's for, so nothing is paid twice.
-  const mark = `<button type="button" class="btn wide ${r.auto || paid ? 'soft' : ''}" data-a="confirm" data-id="${id}">Mark ${paid ? day(r.next) + ' ' : ''}as ${word}</button>`;
+  const income = isIncome(r), fee = isCardFee(r), paid = L.settledBy(state, r, today), id = esc(r.id), word = doneWord(r).toLowerCase();
+  const amount = (paid || r).amount, usual = accOf(r.accountId);
+  let status = income ? muted(`Expected ${dueWhen(r.next)}`) : dueStatus(r.next);
+  if (paid) status = doneTag(`${doneWord(r)} ${day(paid.date)}${income || fee ? '' : ` with ${esc(accName(accOf(paid.accountId)))}`}`);
+  const top = figure(money(amount), status) + details([
+    // A card's fee always goes on that card.
+    fee ? { label: accountWord(r), value: accLabel(usual) } : payWithLine('billAccount', r.id, usual, accountWord(r)),
+    paid && { label: income ? 'Next' : 'Next payment', value: day(r.next) + (r.amount === amount ? '' : `, ${money(r.amount)}`) },
+    { label: 'Repeats', value: REPEATS[r.freq] + (r.auto ? ', logged for you' : '') },
+  ]);
+  // Once this one is paid, the button says which one it's for, so nothing is paid twice. What's
+  // logged automatically needs no button then.
+  const mark = r.auto && paid ? '' : `<button type="button" class="btn wide ${r.auto || paid ? 'soft' : ''}" data-a="confirm" data-id="${id}">Mark ${paid ? day(r.next) + ' ' : ''}as ${word}</button>`;
   const stop = isCardFee(r) ? '' : `<button type="button" class="link stop" data-a="stopRecurring" data-id="${id}">${stopLabel(r)}</button>`;
-  show(r.name, status + top + mark + stop, { edit: ['editRecurring', r.id] });
+  show(r.name, top + mark + stop, { edit: ['editRecurring', r.id] });
 }
 const stopLabel = r => (isSubscription(r) ? 'Cancel subscription' : isIncome(r) ? 'Stop this income' : 'Stop this bill');
 // It's only taken off the list here, so a subscription still has to be canceled with
@@ -116,12 +124,13 @@ function recurringForm(r, kind = 'expense') {
       [dayOfMonth('payA', 'First payday', onPaydays), dayOfMonth('payB', 'Second payday', onPaydays)],
       { key: 'next', label: 'Next date', type: 'date', showIf: repeats },
       { key: 'auto', label: 'On that date', type: 'seg', options: [['yes', 'Log it for me'], ['no', 'Ask me first']], hint: 'Ask first is best for bills that change, like Meralco or Maynilad.', showIf: repeats },
-      { key: 'accountId', label: 'Account', type: 'pills', options: accountOptions(all), showIf: repeats },
+      payWith(all, { showIf: repeats }),
       { key: 'cat', label: 'Category', type: 'category', kind: 'expense', showIf: v => v.type === 'expense' },
       { key: 'catIn', label: 'Category', type: 'category', kind: 'income', showIf: isIncome },
       account,
       note,
     ],
+    refresh(typed) { fieldBox('accountId').querySelector('legend').textContent = isIncome(typed) ? 'Goes to' : 'Pay with'; },
     onInput(key, value, set) {
       const chosen = key === 'freq' && value === 'payday' && !r, typed = typedValues(), days = [+typed.payA, +typed.payB];
       if (!(chosen || key === 'payA' || key === 'payB') || !canBePaydays(...days)) return;
@@ -171,8 +180,8 @@ function confirmForm(r) {
     focus: 'amount',
     fields: [
       { key: 'amount', label: `Amount ${doneWord(r).toLowerCase()}`, type: 'money', required: true, big: true },
+      payWith(accounts(), { label: accountWord(r) }),
       { key: 'date', label: 'Date', type: 'date', max: today },
-      { key: 'accountId', label: 'Account', type: 'pills', options: accountOptions(accounts()) },
       { key: 's', type: 'html', html: `<button type="button" class="btn soft wide" data-a="skip" data-id="${esc(r.id)}">${fee ? 'It was waived' : 'Skip this one'}</button>` },
     ],
     save: v => commit(() => {
@@ -185,6 +194,18 @@ const moveToNext = r => { r.next = L.nextOccurrence(r, r.next, state.settings.pa
 
 export const recurringActions = {
   bill: d => showBill(byId('recurring', d.id)),
+  billAccount: d => {
+    const r = byId('recurring', d.id);
+    chooseUsual({
+      label: accountWord(r),
+      list: accounts(),
+      accountId: r.accountId,
+      save(accountId) {
+        commit(() => { r.accountId = accountId; });
+        showBill(r);
+      },
+    });
+  },
   stopRecurring: d => stopRecurring(byId('recurring', d.id)),
   addBill: d => recurringForm(null, d.id),
   editRecurring: d => recurringForm(byId('recurring', d.id)),
