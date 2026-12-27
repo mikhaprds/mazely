@@ -37,7 +37,7 @@ const seeAll = (action, id) => `<button class="link" data-a="${action}"${id ? ` 
 
 export function homeScreen() {
   const list = accounts(), hidden = state.settings.hide;
-  const header = `<div class="top"><h1 class="logo"><span class="mark" aria-hidden="true"></span>mazely</h1><div>
+  const header = `<div class="top"><h1 class="logo"><span class="mark" aria-hidden="true"></span><span class="hello">${hello()}</span></h1><div>
     <button class="icon-btn" data-a="hide" aria-label="${hidden ? 'Show balances' : 'Hide balances'}">${svg(hidden ? 'eyeoff' : 'eye')}</button>
     <button class="icon-btn" data-a="settings" aria-label="Settings">${svg('gear')}</button></div></div>`;
   const accountsBlock = list.length
@@ -45,7 +45,7 @@ export function homeScreen() {
     : empty('👋', 'Start with your accounts', 'Add where your money is: cash, MariBank, GCash, and your credit cards.', '<div class="stack"><button class="btn" data-a="editAccount">Add an account</button><button class="link" data-a="trySample">Try sample data</button></div>');
   const sample = state.sample ? '<div class="card row sample"><span class="grow t">Sample data</span><button class="btn sm soft" data-a="startOver">Start over</button></div>' : '';
   const draw = { tiles, now: dueNowList, soon: toPayList, budgets, goals, chart: balanceChart, latest: () => latest(list.length) };
-  return header + (list.length ? hello() : '') + sample + accountsBlock + homeParts().filter(isShown).map(part => draw[part.id]()).join('') + backupReminder();
+  return header + sample + accountsBlock + homeParts().filter(isShown).map(part => draw[part.id]()).join('') + backupReminder();
 }
 
 // What you have leads the page: the total, then each account in a short list. With

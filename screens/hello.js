@@ -1,8 +1,8 @@
-// The line at the top of Home: a greeting for the time of day, or a bit of encouragement.
+// The line beside the logo on Home: a greeting for the time of day, or a bit of encouragement.
 // It changes each time the app starts, and when a greeting no longer fits the time.
 const GREETINGS = {
   morning: ['Good morning', 'Morning. Coffee first.', 'New day, clean slate'],
-  afternoon: ['Good afternoon', 'Halfway through the day'],
+  afternoon: ['Good afternoon', 'Halfway there'],
   evening: ['Good evening', 'That’s the day done'],
   night: ['Up late', 'Good night, almost'],
 };
@@ -30,5 +30,5 @@ export function hello(hour = new Date().getHours()) {
     shown = { part, line: chooseLine(part, last()) };
     remember(shown.line);
   }
-  return `<p class="hello">${shown.line}</p>`;
+  return shown.line;
 }

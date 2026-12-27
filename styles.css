@@ -299,18 +299,18 @@ body:has(#nav[hidden]) main {
   gap: 8px;
 }
 
-/* A greeting, or a bit of encouragement */
+/* A greeting, or a bit of encouragement. It's smaller on small phones, so it fits on one line. */
 .hello {
-  margin: 0 0 16px;
-  font-size: 20px;
+  font-size: clamp(16px, 8vw - 10px, 20px);
   line-height: 24px;
   font-weight: 600;
   letter-spacing: -.01em;
   text-wrap: balance;
 }
 
-/* The two halves from the app icon, next to the name. */
+/* The two halves from the app icon, next to the greeting. */
 .mark {
+  flex: none;
   position: relative;
   width: 24px;
   height: 26px;
@@ -390,8 +390,7 @@ section {
   margin-top: 24px;
 }
 
-.top + section,
-.hello + section {
+.top + section {
   margin-top: 0;
 }
 
@@ -2483,8 +2482,8 @@ dialog.page {
   gap: 8px;
 }
 
-/* Right after the accounts, they're as close as the cards there */
-section:has(> .lead) + .tiles {
+/* Right after the accounts, they're as close as the cards there, with or without the total */
+section:has([data-a=seeAccounts]) + .tiles {
   margin-top: 8px;
 }
 
