@@ -2864,7 +2864,8 @@ section:has([data-a=seeAccounts]) + .tiles {
 }
 
 .calendar small {
-  font-size: 12px;
+  font-size: min(11px, 2.9vw); /* 280.50 has to fit in a day */
+  letter-spacing: -.03em;
   line-height: 16px;
 }
 

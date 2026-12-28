@@ -12,12 +12,12 @@ export function money(centavos, showPlus) {
 }
 // For what's in an account or owed on a card, which the eye button on Home hides.
 export const balanceMoney = (centavos, showPlus) => (state.settings.hide ? '₱••••' : money(centavos, showPlus));
-// For tight spaces: ₱950, ₱1.2k, ₱12k, ₱1.2M.
+// For tight spaces: exact under ₱1,000, like ₱280.50, then ₱1.2k, ₱12.3k, ₱123k, ₱1.2M.
 export function shortMoney(centavos) {
-  if (centavos >= 1e8) return `₱${(centavos / 1e8).toFixed(1)}M`;
-  if (centavos >= 1e6) return `₱${whole.format(centavos / 1e5)}k`;
-  if (centavos >= 1e5) return `₱${(centavos / 1e5).toFixed(1)}k`;
-  return '₱' + whole.format(centavos / 100);
+  if (centavos >= 1e8) return `₱${+(centavos / 1e8).toFixed(1)}M`;
+  if (centavos >= 1e7) return `₱${whole.format(centavos / 1e5)}k`;
+  if (centavos >= 1e5) return `₱${+(centavos / 1e5).toFixed(1)}k`;
+  return money(centavos);
 }
 // How an amount looks inside a form field.
 export function toInput(centavos) {
