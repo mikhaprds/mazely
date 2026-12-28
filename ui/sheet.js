@@ -2,7 +2,7 @@
 // for forms that would fill the screen anyway. Both are the same <dialog>.
 import { $, esc, sheet } from './dom.js';
 import { calm, glide, GLIDE, move } from './motion.js';
-import { iconBtn } from './icons.js';
+import { iconBtn, svg } from './icons.js';
 
 const isPage = () => sheet.classList.contains('page');
 let typed = false; // something was changed, so a swipe shouldn't throw it away
@@ -13,11 +13,12 @@ let pageY = 0; // how far the app behind was scrolled
 // ---------- Open and close ----------
 // `save` is the label of the save button, at the bottom of the screen. While typing, it's
 // Next until the last field (see form.js). At the upper right,
-// `edit` is the [action, id] of a pencil, or `remove` is what a trash can is for.
-export function show(title, body, { save, edit, remove, page = false } = {}) {
+// `edit` is the [action, id] of a pencil, or `remove` is what a trash can is for. With a `menu`,
+// each [icon, action, id, label], there's a button with three dots instead, and the trash can is in it.
+export function show(title, body, { save, edit, remove, menu, page = false } = {}) {
   const replaces = sheet.open && $('#sheet-title')?.textContent !== title;
   const left = save ? '<button type="button" class="link" data-a="close">Cancel</button>' : iconBtn('x', 'close', '', 'Close');
-  const right = remove ? iconBtn('trash', 'danger', '', remove) : edit ? iconBtn('edit', ...edit, 'Edit') : '<span></span>';
+  const right = menu ? menuButton([...menu, ...(remove ? [['trash', 'danger', '', remove]] : [])]) : remove ? iconBtn('trash', 'danger', '', remove) : edit ? iconBtn('edit', ...edit, 'Edit') : '<span></span>';
   sheet.innerHTML = `<form novalidate>
     <div class="sheet-top">${left}<h2 id="sheet-title" tabindex="-1" autofocus>${esc(title)}</h2>${right}</div>
     <div class="body">${body}</div>
@@ -71,7 +72,7 @@ export function askFirst(button, question) {
   if (asking?.button === button) return true;
   stopAsking();
   asking = { button, before: button.innerHTML, timer: setTimeout(stopAsking, 3500) };
-  button.textContent = question;
+  (button.closest('#menu') ? button.lastChild : button).textContent = question; // its icon stays there
   button.classList.add('ask');
   return false;
 }
@@ -82,10 +83,28 @@ function stopAsking() {
   asking.button.classList.remove('ask');
   asking = null;
 }
+
+// ---------- The menu with three dots ----------
+const menuButton = items => `<div class="menu-box">${iconBtn('more', 'menu', '', 'More').replace('<button', '<button aria-expanded="false"')}<div id="menu" hidden>${items.map(([icon, action, id, label]) => `<button type="button" data-a="${action}" data-id="${esc(id)}">${svg(icon)}<span>${esc(label)}</span></button>`).join('')}</div></div>`;
+const menuOpen = () => $('#menu')?.hidden === false;
+export function toggleMenu(open = !menuOpen()) {
+  const menu = $('#menu');
+  menu.hidden = !open;
+  $('[data-a=menu]').setAttribute('aria-expanded', open);
+  if (open) move(menu, [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], 160);
+  else if (menu.contains(asking?.button)) stopAsking();
+}
+// Any tap closes it, but Delete asks first.
+sheet.addEventListener('click', e => { if (menuOpen() && !e.target.closest('[data-a=menu], #menu [data-a=danger]')) toggleMenu(false); });
+
 // The Escape key.
 sheet.addEventListener('cancel', e => {
   if (e.target !== sheet) return;
   e.preventDefault();
+  if (menuOpen()) {
+    toggleMenu(false);
+    return $('[data-a=menu]').focus();
+  }
   cancel();
 });
 // A tap on the dimmed area beside a drawer. A page has nothing beside it.

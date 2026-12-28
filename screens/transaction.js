@@ -176,8 +176,6 @@ export function transactionForm(tx, from) {
       ...choose('goalId', 'Goal', goals, v => !isUtang(v) && notLater(v)),
       ...choose('budgetId', 'Budget', budgets, v => isExpense(v) && notLater(v)),
       { key: 'skip', label: 'Leave out of totals', type: 'switch', optional: true, showIf: v => (isExpense(v) || isIncome(v)) && notLater(v) },
-      ...(tx ? [{ key: 'more', type: 'html', html: `<div class="btns"><button type="button" class="btn soft" data-a="again" data-id="${esc(tx.id)}">Add again</button><button type="button" class="btn soft" data-a="pin" data-id="${esc(tx.id)}">${pinOf(tx) ? 'Unpin' : 'Pin'}</button></div>` }] : []),
-      ...(start?.pinned ? [{ key: 'more', type: 'html', html: `<button type="button" class="btn soft wide" data-a="unpin" data-id="${esc(start.id)}">Unpin this</button>` }] : []),
     ],
     // The icon next to the name is the one the entry will have in lists. Tapping it
     // chooses the category.
@@ -215,6 +213,7 @@ export function transactionForm(tx, from) {
       if (v.date > today && !isUpcoming(v)) return { date: "This can't be in the future." };
       return isTransfer(v) && v.fromId === v.toId ? { toId: 'Choose a different account.' } : inFuture(v);
     },
+    menu: tx ? [['copy', 'again', tx.id, 'Duplicate'], ['pin', 'pin', tx.id, pinOf(tx) ? 'Unpin' : 'Pin']] : start?.pinned && [['pin', 'unpin', start.id, 'Unpin']],
     danger: tx && { label: 'Delete', run: () => deleteTransaction(tx) },
     save(v) {
       const where = { accountId: v.utangAccount };
@@ -234,10 +233,10 @@ function suggest(name, kind, typed) {
   setTimeout(reveal, 50);
 }
 // Choosing one from before also fills in the account it was paid with.
-function useMatch({ id, tx }) {
+function useMatch({ id, tx, name }) {
   const past = tx && byId('tx', tx), { type } = byId('categories', id), fields = sheet.querySelector('form').elements;
   fields.kind.value = type;
-  fields.name.value = past ? nameOf(past) : finishedName(fields.name.value, id);
+  fields.name.value = past ? nameOf(past) : name || finishedName(fields.name.value, id);
   if (past && form.isNew) fields[type === 'income' ? 'inAccount' : 'accountId'].value = past.accountId;
   showMatches([]);
   chooseCategory(type === 'income' ? 'catIn' : 'cat', id);
@@ -317,7 +316,8 @@ function togglePin(tx, button) {
   const { type, amount, accountId, toAccountId, categoryId, goalId, budgetId, skip } = tx;
   const pin = { id: L.uid(), pinned: true, from: tx.id, type, amount, name: nameOf(tx), note: noteOf(tx), accountId, toAccountId, categoryId, goalId, budgetId, skip };
   savePins(pinOf(tx) ? state.pins.filter(p => p.from !== tx.id) : [...state.pins, pin]);
-  button.textContent = pinOf(tx) ? 'Pinned. Tap to unpin' : 'Pin';
+  button.lastChild.textContent = pinOf(tx) ? 'Unpin' : 'Pin';
+  toast(pinOf(tx) ? 'Pinned. It’s at the top when you add one.' : 'Unpinned');
 }
 
 function savePayLater(v) {

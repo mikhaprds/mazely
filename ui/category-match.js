@@ -1,12 +1,12 @@
-// Suggests what a transaction could be as its name is typed: something added before,
-// or a category with a matching name.
+// Suggests what a transaction could be as its name is typed: one of your keywords, something
+// added before, or a category with a matching name.
+import { keywordMatches, plain } from '../logic.js';
 import { $, esc } from './dom.js';
 import { state } from './state.js';
 import { accOf, byId, nameOf, parentOf } from './lookups.js';
 import { appFor, catChip } from './icons.js';
 
 const MOST = 3;
-const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '');
 const wordsOf = text => plain(text).split(/[^\p{L}\p{N}+]+/u).filter(Boolean);
 
 // How well a category fits, or 0. The word still being typed counts from its second
@@ -49,16 +49,23 @@ function matchingPast(text, kind) {
 }
 export function matches(text, kind, chosen) {
   if (wordsOf(text).join('').length < 2) return [];
-  const past = matchingPast(text, kind).filter(x => !(x.category.id === chosen && plain(x.name) === plain(text).trim()));
-  const names = past.map(x => plain(x.name));
-  return [...past, ...matchingCategories(text, kind, chosen).filter(x => !names.includes(plain(x.name)))].slice(0, MOST);
+  const past = matchingPast(text, kind);
+  // One you've also added before fills in its account too.
+  const keywords = keywordMatches(state.categories, text).sort((a, b) => (b.category.type === kind) - (a.category.type === kind))
+    .map(k => past.find(x => x.category.id === k.category.id && plain(x.name) === plain(k.name)) || { category: k.category, name: k.name, keyword: true });
+  const names = new Set(), isNew = x => !names.has(plain(x.name)) && names.add(plain(x.name));
+  // The same keyword can be in two categories, so those are both kept.
+  const first = keywords.filter((x, i) => keywords.findIndex(y => y.category === x.category && plain(y.name) === plain(x.name)) === i);
+  for (const x of first) names.add(plain(x.name));
+  const asTyped = x => x.category.id === chosen && plain(x.name) === plain(text).trim();
+  return [...first, ...past.filter(isNew), ...matchingCategories(text, kind, chosen).filter(isNew)].filter(x => !asTyped(x)).slice(0, MOST);
 }
 
 export const matchList = '<div id="matches" role="group" aria-label="Matching categories" hidden></div>';
 export function showMatches(list, kind) {
   const typeName = c => (c.type === kind ? '' : c.type === 'income' ? 'Income' : 'Expense');
-  const note = ({ tx, category: c }) => (tx ? c.name : parentOf(c)?.name || typeName(c));
-  const line = m => `<button type="button" class="row" data-a="useMatch" data-id="${esc(m.category.id)}"${m.tx ? ` data-tx="${esc(m.tx.id)}"` : ''}>${catChip(m.category)}<span class="grow t">${esc(m.name)}</span><span class="s">${esc(note(m))}</span></button>`;
+  const note = ({ tx, keyword, category: c }) => (tx || keyword ? c.name : parentOf(c)?.name || typeName(c));
+  const line = m => `<button type="button" class="row" data-a="useMatch" data-id="${esc(m.category.id)}"${m.tx ? ` data-tx="${esc(m.tx.id)}"` : ''}${m.keyword ? ` data-name="${esc(m.name)}"` : ''}>${catChip(m.category)}<span class="grow t">${esc(m.name)}</span><span class="s">${esc(note(m))}</span></button>`;
   $('#matches').innerHTML = list.map(line).join('');
   $('#matches').hidden = !list.length;
 }

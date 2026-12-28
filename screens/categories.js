@@ -64,13 +64,14 @@ function categoryForm(c) {
   const homes = canMove ? mainCats(c.type).filter(x => x !== c) : [];
   const type = { key: 'type', label: 'Type', type: 'seg', options: TYPES };
   const newSubs = { key: 'subs', label: 'Subcategories (optional)', type: 'text', optional: true, maxLength: 200, placeholder: 'Pickleball, Tennis', hint: 'Put a comma between them. You can start each with an emoji.' };
+  const keywords = { key: 'keywords', label: 'Keywords (optional)', type: 'text', optional: true, maxLength: 1000, placeholder: 'Home, Grab, Angkas', hint: 'Put a comma between them. They’re suggested as you type a name.' };
   const inside = { key: 'parentId', label: 'Inside', type: 'select', optional: true, options: [['', 'Nothing, it\'s a main category'], ...homes.map(x => [x.id, x.name])] };
   // What it has inside each category, or on its own, if you don't pick one.
   const usual = home => (home ? colorOf(byId('categories', home)) : (!parent && c?.color) || L.categoryColor(state.categories, { type: ui.cats, ...c }));
   let home = c?.parentId || '';
   openForm({
     title: !c ? 'Add category' : parent ? 'Edit subcategory' : 'Edit category',
-    values: { type: ui.cats, ...c, color: c?.color || usual(home) },
+    values: { type: ui.cats, ...c, keywords: (c?.keywords || []).join(', '), color: c?.color || usual(home) },
     focus: c ? null : 'name',
     fields: [
       ...(c ? [] : [type]),
@@ -79,6 +80,7 @@ function categoryForm(c) {
       ...(homes.length ? [inside] : []),
       parent ? subColor : { key: 'color', label: 'Color', type: 'color' },
       ...(c ? [] : [newSubs]),
+      ...(c?.forInterest ? [] : [keywords]),
     ],
     onInput(key, value, set) {
       if (key !== 'parentId') return;
@@ -92,9 +94,11 @@ function categoryForm(c) {
         const added = addCategory(v.type, v.name, v.icon, '', v.color);
         openSubs(added);
         addSubs(added, v.subs);
+        added.keywords = splitNames(v.keywords || '');
         return;
       }
       Object.assign(c, { name: v.name, icon: v.icon });
+      if (!c.forInterest) c.keywords = splitNames(v.keywords || '');
       if (homes.length) {
         if (v.parentId) c.parentId = v.parentId;
         else delete c.parentId;

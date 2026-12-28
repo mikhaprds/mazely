@@ -10,6 +10,7 @@
 //   refresh    (typed) => …             runs after every change
 //   check      (values) => ({ key: 'What is wrong' })
 //   save       (values) => …            runs once everything is fine
+//   menu       [[icon, action, id, label], …]  more to do, behind three dots. `danger` is in it too
 //   danger     { label, ask, run }      the trash can. It asks first: 'Delete?', or `ask`
 // })
 //
@@ -38,7 +39,7 @@ import { today } from './state.js';
 import { glide, smooth } from './motion.js';
 import { accName } from './lookups.js';
 import { accChip, svg, tint } from './icons.js';
-import { askFirst, close, show } from './sheet.js';
+import { askFirst, close, show, toggleMenu } from './sheet.js';
 import { figure, muted } from './parts.js';
 import { addPendingCategories, categoryActions, categoryField, categoryDrawer, refreshSubcategories } from './category-field.js';
 import { iconField, refreshIcon } from './icon-field.js';
@@ -72,6 +73,7 @@ export const knownAmount = amount => [
 ];
 export const amountPaid = (v, known) => v.amount ?? known;
 export const formActions = {
+  menu: () => toggleMenu(),
   otherAmount: () => {
     sheet.querySelector('[name=other]').value = 'yes';
     refreshForm();
@@ -168,7 +170,7 @@ export function openForm(description) {
   form = description;
   form.flatFields = form.fields.flatMap(flat);
   const body = form.fields.map(draw).join(''), inDrawer = form.flatFields.filter(f => f.drawer);
-  show(form.title, body + (inDrawer.length ? categoryDrawer(inDrawer) : ''), { save: form.saveLabel || 'Save', remove: form.danger?.label, page: form.page });
+  show(form.title, body + (inDrawer.length ? categoryDrawer(inDrawer) : ''), { save: form.saveLabel || 'Save', remove: form.danger?.label, menu: form.menu, page: form.page });
   refreshForm();
   if (form.focus) $('#f-' + form.focus)?.focus();
 }

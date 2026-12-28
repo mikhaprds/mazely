@@ -602,6 +602,25 @@ export function groupCats(byCat, categories) {
   return [...out.values()].sort((a, b) => b.sum - a.sum);
 }
 
+// ---------- Keywords ----------
+// Each category can have its own `keywords`, like "Home" for Transport.
+export const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '');
+// The ones that fit what's typed so far, with the name each would fill in: "ho" finds "Home", and
+// "Grab to work" has all of "Grab" in it, so that name stays. Those that start the same come first.
+export function keywordMatches(categories, text) {
+  const typed = plain(text).trim().replace(/\s+/g, ' '), found = [];
+  if (typed.length < 2) return found;
+  const gone = c => c.archived || categories.some(p => p.id === c.parentId && p.archived);
+  for (const category of categories) {
+    if (!category.keywords?.length || gone(category)) continue;
+    for (const word of category.keywords) {
+      const key = plain(word), whole = ` ${typed} `.includes(` ${key} `);
+      if (whole || ` ${key}`.includes(` ${typed}`)) found.push({ category, name: whole && key !== typed ? text.trim() : word, whole, starts: key.startsWith(typed), size: key.length });
+    }
+  }
+  return found.sort((a, b) => b.starts - a.starts || (a.whole && b.whole ? b.size - a.size : 0));
+}
+
 // Parts of a whole under 2%, joined into one at the end. A single one stays as it is.
 export function joinTiny(parts, least = .02) {
   const tiny = parts.filter(p => p.share < least);
