@@ -98,6 +98,8 @@ export const balance = (state, a) => state.tx.reduce((s, t) => s + deltaFor(t, a
 // `a.interest.rates` has the rate and when it's added, each kept with the day it started
 // (`from`), so a change never touches the past: `every` is 'day', 'month', or 'quarter',
 // `next` is a date it's added on (not for 'day'), and `time` is when on that day.
+// `a.interest.fixed` has the amounts typed in for the days a bank gave something else, like
+// { '2026-12-28': 932 }. An entry with one keeps what was worked out in `worked`.
 const MONTHS_APART = { month: 1, quarter: 3 };
 const earned = (bal, r) => (bal <= 0 ? 0 : (Math.min(bal, r.limit) * r.rate + Math.max(0, bal - r.limit) * r.rateAbove) / 100 / 365);
 function lessTax(amount, r) {
@@ -119,6 +121,15 @@ export function interestDate(r, date) {
 }
 // The next one still to come.
 export const nextInterest = (r, today, now) => interestDate(r, now >= addedAt(r) ? addDays(today, 1) : today);
+// Changes one to what the bank really gave. Typing what was worked out takes the change back.
+export function fixInterest(state, tx, amount) {
+  const { interest } = state.accounts.find(a => a.id === tx.accountId), worked = tx.worked ?? tx.amount;
+  Object.assign(tx, { amount, worked });
+  // Older ones, from before interest was turned off, aren't worked out again.
+  if (!interest?.on || tx.date < interest.start) return;
+  interest.fixed = { ...interest.fixed, [tx.date]: amount };
+  if (amount === worked) delete interest.fixed[tx.date];
+}
 // Whether any was due to be added today after `since`, and by `now`.
 export const interestDue = (state, today, since, now) => state.accounts.some(a => {
   const at = a.interest?.on && addedAt(rateOn(a.interest.rates, today));
@@ -128,7 +139,7 @@ export const interestDue = (state, today, since, now) => state.accounts.some(a =
 // Replays one account from the start: fills in interest, and makes each
 // "update balance" entry land exactly on the balance the user typed.
 function settleAccount(state, a, today, now) {
-  const live = a.interest?.on;
+  const live = a.interest?.on, categoryId = interestCategory(state)?.id;
   if (live) state.tx = state.tx.filter(t => !(t.type === 'interest' && t.accountId === a.id && t.date >= a.interest.start));
   const events = state.tx.filter(t => deltaFor(t, a) !== 0 || (t.type === 'adjust' && t.accountId === a.id));
   let bal = opening(a);
@@ -155,8 +166,8 @@ function settleAccount(state, a, today, now) {
       if (interestDate(rate, d) !== d || (d === today && now < time)) continue;
       // A balance typed in earlier that day didn't have it yet.
       if (time > '00:00') applyWhile(t => t.date === d && !t.endOfDay && placeInDay(t) < time);
-      const amount = lessTax(waiting, rate);
-      if (amount > 0) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, time, created: 0, amount, accountId: a.id, days });
+      const worked = lessTax(waiting, rate), fixed = a.interest.fixed?.[d], amount = fixed ?? worked;
+      if (amount > 0 || fixed != null) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, time, created: 0, amount, accountId: a.id, categoryId, days, ...(fixed != null && { worked }) });
       bal += amount;
       waiting = days = 0;
     }
@@ -497,9 +508,20 @@ export function goalInfo(state, g, today) {
 }
 
 // ---------- Starting data and backups ----------
+// The category that all interest goes to.
+const interestCategory = state => state.categories.find(c => c.forInterest);
+const newInterestCategory = () => ({ ...cat('interest', '🌱', 'Interest', 'income'), forInterest: true });
 // Data saved by older versions doesn't have these yet.
 export function upgrade(state) {
   for (const list of ['budgets', 'goals', 'pins']) state[list] ??= [];
+  if (!interestCategory(state)) {
+    // One you made yourself is used if there is one, or else it's added before "Other income".
+    const mine = state.categories.find(c => c.type === 'income' && !c.archived && c.name.trim().toLowerCase() === 'interest');
+    const last = state.categories.findIndex(c => c.id === 'otherin');
+    if (mine) mine.forInterest = true;
+    else state.categories.splice(last < 0 ? state.categories.length : last, 0, newInterestCategory());
+  }
+  for (const t of state.tx) if (t.type === 'interest') t.categoryId ??= interestCategory(state).id;
   for (const c of state.categories) if (!c.parentId) c.color ||= categoryColor(state.categories, c);
   // Banks get theirs first, so nothing else takes it.
   for (const a of state.accounts) if (!a.color && bankColor(a) && !state.accounts.some(x => x.color === bankColor(a))) a.color = bankColor(a);
@@ -515,7 +537,7 @@ export const COLORS = ['blue', 'orange', 'aqua', 'yellow', 'pink', 'green', 'vio
 export const isColor = color => COLORS.includes(color) || /^#[0-9a-f]{6}$/i.test(color); // or any other
 const USUAL_COLOR = {
   groceries: 'green', food: 'orange', transport: 'aqua', bills: 'lime', load: 'sky', subs: 'brown', shopping: 'pink',
-  home: 'blue', health: 'red', family: 'yellow', fun: 'violet', fees: 'gray', other: 'gray', otherin: 'gray',
+  home: 'blue', health: 'red', family: 'yellow', fun: 'violet', fees: 'gray', other: 'gray', otherin: 'gray', interest: 'green',
 };
 const BANK_COLOR = [
   [/g-?cash/i, 'blue'], [/mari ?bank|sea ?bank|union ?bank/i, 'orange'], [/maya|land ?bank/i, 'green'], [/\bbpi\b|china ?bank/i, 'red'],
@@ -550,7 +572,7 @@ export function freshState() {
       cat('shopping', '🛍️', 'Shopping'), cat('home', '🏠', 'Rent & home'), cat('health', '💊', 'Health'),
       cat('family', '💛', 'Family'), cat('fun', '🎬', 'Fun'), cat('fees', '🏦', 'Bank fees'), cat('other', '📦', 'Other'),
       cat('salary', '💼', 'Salary', 'income'), cat('bonus', '🎁', '13th month & bonus', 'income'),
-      cat('side', '💻', 'Side income', 'income'), cat('otherin', '💰', 'Other income', 'income'),
+      cat('side', '💻', 'Side income', 'income'), newInterestCategory(), cat('otherin', '💰', 'Other income', 'income'),
     ],
     accounts: [], tx: [], recurring: [], plans: [], debts: [], budgets: [], goals: [], pins: [],
   };

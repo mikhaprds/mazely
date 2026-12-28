@@ -7,7 +7,7 @@ import { lineChart } from '../ui/charts.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
 import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, isCardPlan, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn, ring, svg } from '../ui/icons.js';
-import { accLabel, card, details, empty, figure, mergeInterest, muted, row, section, subHeader, txRow } from '../ui/parts.js';
+import { accLabel, card, details, empty, figure, muted, row, section, subHeader, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { openForm, payWith, USUAL_PAY } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
@@ -126,7 +126,7 @@ export function accountScreen() {
   const a = byId('accounts', ui.id);
   const list = state.tx.filter(t => t.accountId === a.id || t.toAccountId === a.id).sort(newest);
   const top = isCard(a) ? cardDetails(a) : assetDetails(a, list);
-  const latest = mergeInterest(list).slice(0, 40).map(t => txRow(t, { date: true, here: a.id })).join('');
+  const latest = list.slice(0, 80).map(t => txRow(t, { date: true, here: a.id })).join('');
   const header = subHeader(esc(accName(a)), '', 'the last screen', iconBtn('edit', 'editAccount', a.id, 'Edit account'), 'back');
   if (latest) return header + top + section('Transactions', card(latest));
   const text = isCard(a) ? 'What you buy with this card will show up here.' : 'Spending, income, and transfers will show up here.';
@@ -398,6 +398,17 @@ export function editCorrection(tx) {
       const target = owes ? -v.target : v.target;
       saveEntry(tx, forStatement ? { target, date: tx.date } : { target, date: v.date, time: v.time });
     },
+  });
+}
+
+// ---------- Correcting interest ----------
+export function editInterest(tx) {
+  openForm({
+    title: `${accOf(tx.accountId).name} interest`,
+    values: { amount: tx.amount },
+    focus: 'amount',
+    fields: [{ key: 'amount', label: `What you got on ${day(tx.date)}`, type: 'money', zeroOk: true, big: true }],
+    save: v => commit(() => L.fixInterest(state, tx, v.amount), 'Changes saved'),
   });
 }
 

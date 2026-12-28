@@ -11,7 +11,7 @@ import { close, reveal } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
 import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
 import { accountOptions, amountPaid, form, knownAmount, openForm, payWith, showChosen, typedValues } from '../ui/form.js';
-import { accountForm, editCorrection } from './accounts.js';
+import { accountForm, editCorrection, editInterest } from './accounts.js';
 import { newPlanDefaults } from './pay-later.js';
 import { addDebt, addPayment, debtForm, editDebtPayment, openDebts, showDebt } from './utang.js';
 
@@ -357,6 +357,7 @@ export function saveEntry(tx, change) {
 
 function openTransaction(tx) {
   if (tx.type === 'adjust') return editCorrection(tx);
+  if (tx.type === 'interest') return editInterest(tx);
   if (tx.type !== 'debt') return transactionForm(tx);
   // The first entry of an utang is the loan itself. From a list it opens that utang, to
   // mark it paid or collected, and from there it can be edited.

@@ -80,7 +80,7 @@ function goals() {
 }
 
 function latest(hasAccounts) {
-  const list = state.tx.filter(t => t.type !== 'interest').sort(newest).slice(0, 10);
+  const list = [...state.tx].sort(newest).slice(0, 10);
   if (list.length) return section('Transactions', byDay(list), seeAll('transactions'));
   if (!hasAccounts) return '';
   return `<section>${empty('🧾', 'No transactions yet', 'Tap the plus button to log your first one.')}</section>`;

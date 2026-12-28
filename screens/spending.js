@@ -7,7 +7,7 @@ import { go, render } from '../ui/router.js';
 import { day, money, monthYear, plural, shortMoney, shortMonth, shortMonthYear, toInput, weekday } from '../ui/format.js';
 import { accName, accOf, byId, catOf, newest, parentOf, sum } from '../ui/lookups.js';
 import { catChip, colorOf, iconBtn, iconOf, iconSrc, ring, svg } from '../ui/icons.js';
-import { byDay, card, empty, mergeInterest, section, segmented, subHeader } from '../ui/parts.js';
+import { byDay, card, empty, section, segmented, subHeader } from '../ui/parts.js';
 import { calendar, donut } from '../ui/charts.js';
 import { GLIDE, move } from '../ui/motion.js';
 
@@ -211,12 +211,12 @@ function transactionList() {
     if (!all && state.tx.length) return `<section>${empty('🧾', 'Nothing this month', 'The arrows go to other months.')}</section>`;
     return `<section>${all ? empty('🔎', 'No matches', 'Try fewer filters or a different search.', clear) : empty('🧾', 'No transactions yet', 'Everything you log will show up here.')}</section>`;
   }
-  const entries = mergeInterest(list), shown = entries.slice(0, ui.limit);
+  const shown = list.slice(0, ui.limit);
   // The month's name is already over the list when there's only one.
-  if (!all) return `<div class="month">${byDay(shown, true)}</div>${more(entries)}`;
+  if (!all) return `<div class="month">${byDay(shown, true)}</div>${more(list)}`;
   const months = [...new Set(shown.map(t => t.date.slice(0, 7)))];
   const monthBlock = m => section(monthYear(m + '-01'), byDay(shown.filter(t => t.date.startsWith(m)), true));
-  return foundTotals(list) + months.map(monthBlock).join('') + more(entries);
+  return foundTotals(list) + months.map(monthBlock).join('') + more(list);
 }
 function refreshList() {
   const list = $('#list'), month = $('#month'), all = everyMonth();

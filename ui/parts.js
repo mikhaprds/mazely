@@ -116,11 +116,11 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     const tone = t.amount > 0 ? 'good' : t.amount < 0 ? 'bad' : '';
     return row({ ...base, chip: emoji('⚖️'), title: 'Balance corrected', note: note(), amount: money(t.amount, true), tone });
   }
+  const category = catOf(t.categoryId);
   return row({
-    action: 'account',
-    id: t.accountId,
-    chip: emoji('🌱'),
-    title: t.days > 1 ? `Interest for ${plural(t.days, 'day')}` : 'Interest',
+    ...base,
+    chip: catChip(category),
+    title: t.days > 1 ? `${category.name} for ${plural(t.days, 'day')}` : category.name,
     note: note(),
     amount: money(t.amount, true),
     tone: 'good',
@@ -142,19 +142,6 @@ export function billItems({ cycle, isLast, items, before, fees, paid }) {
   const rest = more ? `<div id="bill-rest" hidden>${rows.slice(first).join('')}</div><button type="button" class="more-items" data-a="moreItems">Show ${more} more</button>` : '';
   const settled = paid ? line(emoji(svg('swap')), 'Already paid', '', -paid) : '';
   return `<fieldset class="field items"><legend>${cycle.about ? 'Around ' : ''}${day(cycle.statement)} statement${isLast ? '' : ' so far'}</legend><div class="card">${rows.slice(0, first).join('')}${rest}${settled}</div></fieldset>`;
-}
-// Interest is one entry per account each month, on the latest day it was
-// added, so it doesn't bury everything else.
-export function mergeInterest(list) {
-  const merged = {}, out = [];
-  for (const t of list) {
-    if (t.type !== 'interest') { out.push(t); continue; }
-    const key = t.date.slice(0, 7) + '|' + t.accountId;
-    if (!merged[key]) out.push(merged[key] = { ...t, amount: 0, days: 0 });
-    merged[key].amount += t.amount;
-    merged[key].days += t.days || 1;
-  }
-  return out;
 }
 // A heading and a card for each day.
 export function byDay(list, showTotals) {

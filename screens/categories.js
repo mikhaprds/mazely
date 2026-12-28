@@ -57,9 +57,10 @@ function subcategoryForm(parent) {
 
 function categoryForm(c) {
   const parent = parentOf(c), subs = c ? subsOf(c.id) : [];
-  // Transfer fees are logged under "fees", so that one always stays where it is.
-  const canMove = c && c.id !== 'fees' && !subs.length;
-  const canRemove = c && c.id !== 'fees' && (parent || mainCats(c.type).length > 1);
+  // Transfer fees and interest are logged in these by themselves, so they always stay where they are.
+  const stays = c?.id === 'fees' || c?.forInterest;
+  const canMove = c && !stays && !subs.length;
+  const canRemove = c && !stays && (parent || mainCats(c.type).length > 1);
   const homes = canMove ? mainCats(c.type).filter(x => x !== c) : [];
   const type = { key: 'type', label: 'Type', type: 'seg', options: TYPES };
   const newSubs = { key: 'subs', label: 'Subcategories (optional)', type: 'text', optional: true, maxLength: 200, placeholder: 'Pickleball, Tennis', hint: 'Put a comma between them. You can start each with an emoji.' };
