@@ -5,7 +5,7 @@ import { commit, state, today, ui } from '../ui/state.js';
 import { open, render } from '../ui/router.js';
 import { lineChart } from '../ui/charts.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
-import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, isAsset, isCardPlan, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
+import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, catOf, isAsset, isCardPlan, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
 import { accChip, BANKS, iconBtn, ring, svg } from '../ui/icons.js';
 import { accLabel, card, details, empty, figure, muted, row, section, subHeader, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
@@ -119,7 +119,8 @@ function assetDetails(a, transactions) {
   if (!a.interest?.on) return top;
   const rate = a.interest.rates.at(-1);
   if (rate.every && rate.every !== 'day') return top + details([{ label: 'Next interest', value: day(L.nextInterest(rate, today, L.clock())) }]);
-  const month = today.slice(0, 7), earned = transactions.filter(t => t.type === 'interest' && t.date.startsWith(month));
+  const month = today.slice(0, 7), isInterest = t => t.type === 'interest' || (t.type === 'income' && catOf(t.categoryId).forInterest);
+  const earned = transactions.filter(t => isInterest(t) && t.date.startsWith(month));
   return top + details([{ label: 'Interest this month', value: money(sum(earned, t => t.amount), true), tone: 'good' }]);
 }
 export function accountScreen() {
@@ -398,17 +399,6 @@ export function editCorrection(tx) {
       const target = owes ? -v.target : v.target;
       saveEntry(tx, forStatement ? { target, date: tx.date } : { target, date: v.date, time: v.time });
     },
-  });
-}
-
-// ---------- Correcting interest ----------
-export function editInterest(tx) {
-  openForm({
-    title: `${accOf(tx.accountId).name} interest`,
-    values: { amount: tx.amount },
-    focus: 'amount',
-    fields: [{ key: 'amount', label: `What you got on ${day(tx.date)}`, type: 'money', zeroOk: true, big: true }],
-    save: v => commit(() => L.fixInterest(state, tx, v.amount), 'Changes saved'),
   });
 }
 

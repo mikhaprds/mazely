@@ -11,7 +11,7 @@ import { close, reveal } from '../ui/sheet.js';
 import { categoryLine, chooseCategory, refreshCategoryLine } from '../ui/category-field.js';
 import { finishedName, matches, matchList, showMatches } from '../ui/category-match.js';
 import { accountOptions, amountPaid, form, knownAmount, openForm, payWith, showChosen, typedValues } from '../ui/form.js';
-import { accountForm, editCorrection, editInterest } from './accounts.js';
+import { accountForm, editCorrection } from './accounts.js';
 import { newPlanDefaults } from './pay-later.js';
 import { addDebt, addPayment, debtForm, editDebtPayment, openDebts, showDebt } from './utang.js';
 
@@ -42,6 +42,9 @@ function utangOptions() {
   if (openDebts('owe').length) all.push(['repaid', 'Paid back']);
   return all;
 }
+
+// Interest is edited like any other income.
+const typeOf = t => (t.type === 'interest' ? 'income' : t.type);
 
 // `tx` is the entry to edit. A new one can start `from` a pinned entry, or an earlier one.
 export function transactionForm(tx, from) {
@@ -75,7 +78,7 @@ export function transactionForm(tx, from) {
   };
   if (tx) {
     Object.assign(values, {
-      kind: tx.type,
+      kind: typeOf(tx),
       amount: tx.amount,
       date: tx.date,
       time: L.timeOf(tx),
@@ -96,7 +99,7 @@ export function transactionForm(tx, from) {
   if (start) {
     const inUse = id => (accounts().some(a => a.id === id) ? id : null), ownOnly = id => (own.some(a => a.id === id) ? id : null), category = byId('categories', start.categoryId)?.archived ? null : start.categoryId;
     const filled = {
-      kind: start.type, amount: start.amount, name: nameOf(start), note: noteOf(start), accountId: inUse(start.accountId), inAccount: inUse(start.accountId),
+      kind: typeOf(start), amount: start.amount, name: nameOf(start), note: noteOf(start), accountId: inUse(start.accountId), inAccount: inUse(start.accountId),
       fromId: ownOnly(start.accountId), utangAccount: ownOnly(start.accountId), toId: inUse(start.toAccountId), cat: category, catIn: category, goalId: start.goalId, budgetId: start.budgetId, skip: start.skip && 'yes',
     };
     for (const [key, value] of Object.entries(filled)) if (value != null) values[key] = value;
@@ -157,7 +160,7 @@ export function transactionForm(tx, from) {
           { key: 'name', label: 'Name (optional)', type: 'text', optional: true, placeholder: 'Name', hideLabel: true, showIf: v => !isUtang(v) },
           { key: 'person', label: 'Person', type: 'text', placeholder: 'Person', hideLabel: true, showIf: isLoan },
           { key: 'matches', type: 'html', html: matchList },
-          { key: 'amount', label: 'Amount in pesos', type: 'money', required: true, big: true, placeholder: '0', hideLabel: true },
+          { key: 'amount', label: 'Amount in pesos', type: 'money', ...(tx?.type === 'interest' ? { zeroOk: true } : { required: true }), big: true, placeholder: '0', hideLabel: true },
           { key: 'catLine', type: 'html', html: categoryLine(categories), showIf: v => isExpense(v) || isIncome(v) },
         ],
       },
@@ -250,6 +253,9 @@ sheet.addEventListener('focusout', e => {
   if (list && !list.contains(e.relatedTarget) && (e.target.id === 'f-name' || list.contains(e.target))) list.hidden = true;
 });
 
+// Interest on another day, at another time, or in another account isn't the one that's added by
+// itself anymore, so it becomes a regular entry.
+const staysInterest = (v, old) => v.kind === 'income' && v.inAccount === old.accountId && v.date === old.date && v.time === L.timeOf(old);
 function saveTransaction(v, old) {
   const where = {
     expense: { accountId: v.accountId, categoryId: v.cat },
@@ -262,8 +268,12 @@ function saveTransaction(v, old) {
     transfer: () => (accOf(v.toId).type === 'card' ? `${accOf(v.toId).name} bill paid` : 'Transfer saved'),
   }[v.kind];
   commit(() => {
+    if (old?.type === 'interest' && staysInterest(v, old)) {
+      return L.changeInterest(state, old, { amount: v.amount, name: v.name || '', note: v.note || '', categoryId: v.catIn, ...extras(v) });
+    }
     const entry = newTx({ type: v.kind, amount: v.amount, date: v.date, time: v.time, name: v.name || '', note: v.note || '', ...where });
-    if (old) {
+    if (old?.type === 'interest') L.dropInterest(state, old);
+    else if (old) {
       entry.id = old.id;
       if (old.date === v.date) entry.created = old.created;
       // Stays linked to the bill or plan it came from.
@@ -313,7 +323,7 @@ function savePins(list) {
   persist();
 }
 function togglePin(tx, button) {
-  const { type, amount, accountId, toAccountId, categoryId, goalId, budgetId, skip } = tx;
+  const { amount, accountId, toAccountId, categoryId, goalId, budgetId, skip } = tx, type = typeOf(tx);
   const pin = { id: L.uid(), pinned: true, from: tx.id, type, amount, name: nameOf(tx), note: noteOf(tx), accountId, toAccountId, categoryId, goalId, budgetId, skip };
   savePins(pinOf(tx) ? state.pins.filter(p => p.from !== tx.id) : [...state.pins, pin]);
   button.lastChild.textContent = pinOf(tx) ? 'Unpin' : 'Pin';
@@ -343,7 +353,8 @@ export function deleteTransaction(tx) {
   close();
   const plan = tx.planId && byId('plans', tx.planId);
   commit(() => {
-    removeWithFee(tx);
+    if (tx.type === 'interest') L.dropInterest(state, tx);
+    else removeWithFee(tx);
     if (plan) plan.auto = false; // otherwise it would log itself again right away
   }, plan ? 'Deleted. This plan will now ask first.' : 'Deleted');
 }
@@ -357,7 +368,6 @@ export function saveEntry(tx, change) {
 
 function openTransaction(tx) {
   if (tx.type === 'adjust') return editCorrection(tx);
-  if (tx.type === 'interest') return editInterest(tx);
   if (tx.type !== 'debt') return transactionForm(tx);
   // The first entry of an utang is the loan itself. From a list it opens that utang, to
   // mark it paid or collected, and from there it can be edited.

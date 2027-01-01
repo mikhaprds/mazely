@@ -65,15 +65,15 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
   const note = (tags = accountTag) => ({ html: (date ? `<span>${esc(day(t.date))}</span>` : '') + tags + uncounted });
   const base = { action: 'tx', id: t.id };
 
-  if (t.type === 'expense' || t.type === 'income') {
-    const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t), income = t.type === 'income';
+  if (['expense', 'income', 'interest'].includes(t.type)) {
+    const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t), income = t.type !== 'expense';
     // The subcategory needs no badge when it's already the title.
     const same = !name || name.trim().toLowerCase() === category.name.toLowerCase();
     const sub = main && !same ? `<span class="tag tinted" ${tint(colorOf(category))}>${withIcon(category)}</span>` : '';
     return row({
       ...base,
       chip: catChip(sub ? main : category),
-      title: name || category.name,
+      title: name || (t.days > 1 ? `${category.name} for ${plural(t.days, 'day')}` : category.name),
       note: note(sub + accountTag),
       amount: money(income ? t.amount : -t.amount, true),
       tone: income ? 'good' : 'bad',
@@ -116,15 +116,6 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
     const tone = t.amount > 0 ? 'good' : t.amount < 0 ? 'bad' : '';
     return row({ ...base, chip: emoji('⚖️'), title: 'Balance corrected', note: note(), amount: money(t.amount, true), tone });
   }
-  const category = catOf(t.categoryId);
-  return row({
-    ...base,
-    chip: catChip(category),
-    title: t.days > 1 ? `${category.name} for ${plural(t.days, 'day')}` : category.name,
-    note: note(),
-    amount: money(t.amount, true),
-    tone: 'good',
-  });
 }
 // What's in a card's payment, the newest first. Only the first few show until the rest are asked for.
 export function billItems({ cycle, isLast, items, before, fees, paid }) {

@@ -100,6 +100,7 @@ export const balance = (state, a) => state.tx.reduce((s, t) => s + deltaFor(t, a
 // `next` is a date it's added on (not for 'day'), and `time` is when on that day.
 // `a.interest.fixed` has the amounts typed in for the days a bank gave something else, like
 // { '2026-12-28': 932 }. An entry with one keeps what was worked out in `worked`.
+// `a.interest.gone` has the days whose interest was deleted, or made into a regular entry.
 const MONTHS_APART = { month: 1, quarter: 3 };
 const earned = (bal, r) => (bal <= 0 ? 0 : (Math.min(bal, r.limit) * r.rate + Math.max(0, bal - r.limit) * r.rateAbove) / 100 / 365);
 function lessTax(amount, r) {
@@ -130,6 +131,22 @@ export function fixInterest(state, tx, amount) {
   interest.fixed = { ...interest.fixed, [tx.date]: amount };
   if (amount === worked) delete interest.fixed[tx.date];
 }
+// What else can be changed on one. These stay on it when interest is worked out again.
+const INTEREST_DETAILS = ['name', 'note', 'categoryId', 'goalId', 'skip'];
+const detailsOf = tx => Object.fromEntries(INTEREST_DETAILS.filter(key => tx?.[key] != null).map(key => [key, tx[key]]));
+export function changeInterest(state, tx, { amount, ...details }) {
+  for (const key of INTEREST_DETAILS) delete tx[key];
+  Object.assign(tx, detailsOf(details));
+  fixInterest(state, tx, amount);
+}
+// Takes one out, and keeps it from being added again.
+export function dropInterest(state, tx) {
+  const { interest } = state.accounts.find(a => a.id === tx.accountId) || {};
+  state.tx = state.tx.filter(t => t.id !== tx.id);
+  if (!interest?.on || tx.date < interest.start) return;
+  interest.gone = [...(interest.gone || []), tx.date];
+  if (interest.fixed) delete interest.fixed[tx.date];
+}
 // Whether any was due to be added today after `since`, and by `now`.
 export const interestDue = (state, today, since, now) => state.accounts.some(a => {
   const at = a.interest?.on && addedAt(rateOn(a.interest.rates, today));
@@ -139,8 +156,12 @@ export const interestDue = (state, today, since, now) => state.accounts.some(a =
 // Replays one account from the start: fills in interest, and makes each
 // "update balance" entry land exactly on the balance the user typed.
 function settleAccount(state, a, today, now) {
-  const live = a.interest?.on, categoryId = interestCategory(state)?.id;
-  if (live) state.tx = state.tx.filter(t => !(t.type === 'interest' && t.accountId === a.id && t.date >= a.interest.start));
+  const live = a.interest?.on, categoryId = interestCategory(state)?.id, before = {};
+  if (live) {
+    const isOurs = t => t.type === 'interest' && t.accountId === a.id && t.date >= a.interest.start;
+    for (const t of state.tx) if (isOurs(t)) before[t.date] = t;
+    state.tx = state.tx.filter(t => !isOurs(t));
+  }
   const events = state.tx.filter(t => deltaFor(t, a) !== 0 || (t.type === 'adjust' && t.accountId === a.id));
   let bal = opening(a);
   if (a.type === 'card') {
@@ -166,8 +187,9 @@ function settleAccount(state, a, today, now) {
       if (interestDate(rate, d) !== d || (d === today && now < time)) continue;
       // A balance typed in earlier that day didn't have it yet.
       if (time > '00:00') applyWhile(t => t.date === d && !t.endOfDay && placeInDay(t) < time);
+      if (a.interest.gone?.includes(d)) { waiting = days = 0; continue; }
       const worked = lessTax(waiting, rate), fixed = a.interest.fixed?.[d], amount = fixed ?? worked;
-      if (amount > 0 || fixed != null) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, time, created: 0, amount, accountId: a.id, categoryId, days, ...(fixed != null && { worked }) });
+      if (amount > 0 || fixed != null) state.tx.push({ id: `int-${a.id}-${d}`, type: 'interest', date: d, time, created: 0, amount, accountId: a.id, categoryId, days, ...detailsOf(before[d]), ...(fixed != null && { worked }) });
       bal += amount;
       waiting = days = 0;
     }
@@ -497,8 +519,8 @@ export function budgetHistory(state, b, today, most = 6) {
 // `already` is what it started with.
 export function towardGoal(g, t) {
   if (t.type === 'transfer') return t.amount;
-  if (t.type !== 'expense' && t.type !== 'income') return 0;
-  return (t.type === 'income') === (g.kind === 'save') ? t.amount : -t.amount;
+  if (!['expense', 'income', 'interest'].includes(t.type)) return 0;
+  return (t.type !== 'expense') === (g.kind === 'save') ? t.amount : -t.amount;
 }
 export function goalInfo(state, g, today) {
   const list = state.tx.filter(t => t.goalId === g.id);
