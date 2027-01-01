@@ -25,12 +25,12 @@ export const ui = {
   pageFrom: 'home', // what opened Budgets or Goals, to go back to
   bills: 'due', // which part of Bills is open: 'due' or 'lent'
   allBills: false, // Bills: whether all of them show, or just the next few
+  flow: 'out', // the overview: money going 'out' or coming 'in'
   span: 'month', // the overview: 'month' or 'day'
   day: '', // the day chosen there. Empty means today
   budgetDay: '', // a day in the period shown on a budget's page. Empty means today
   chartDays: 90, // how far back the balance chart goes
   cats: 'expense', // Categories: spending or income
-  catsFrom: 'settings', // what opened Categories, to go back to
   openSubs: [], // Categories: the ones showing their subcategories
   f: {}, // transaction filters: when, cat, acc, type, budget, goal
   filters: false, // whether the filter list is open

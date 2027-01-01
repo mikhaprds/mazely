@@ -51,7 +51,7 @@ const actions = {
     }
     if (scrollY > 4) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
     resetFilters();
-    if (d.id === 'spending') Object.assign(ui, { view: 'summary', anchor: today, day: '', seenCat: '' });
+    if (d.id === 'spending') Object.assign(ui, { view: 'summary', flow: 'out', anchor: today, day: '', seenCat: '' });
     render();
   },
   back,

@@ -7,7 +7,7 @@ import { render } from './router.js';
 import { ui } from './state.js';
 
 const MS = 320;
-const AMOUNTS = '.lead .total, .tile .sum, .figures b, .dayhead .num, .card > .row > .amt, .card > .and-icon > .row > .amt';
+const AMOUNTS = '.lead .total, .tile .sum, .figures b, .flow b, .dayhead .num, .card > .row > .amt, .card > .and-icon > .row > .amt';
 const onScreen = box => box.bottom > 0 && box.top < innerHeight;
 
 // Each part that can move, by a name that stays the same when it's drawn again. Two with the same

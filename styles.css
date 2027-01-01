@@ -1397,11 +1397,6 @@ input:focus-visible + .switch {
   box-shadow: 0 1px 3px rgb(0 0 0 / .12);
 }
 
-/* The names here differ a lot in length, so each tab is as wide as its name needs. */
-.seg [data-a=view] {
-  flex: 1 1 auto;
-}
-
 /* Otherwise a mouse that moves a little during a click selects the text, and the click is lost. */
 label {
   user-select: none;
@@ -2408,6 +2403,12 @@ dialog.page {
   font-weight: 600;
 }
 
+/* Under the tabs in Summary, closer to what it's for than to them */
+.seg + .period,
+.seg + #month .period {
+  margin-block: 12px 4px;
+}
+
 .bars {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -3062,22 +3063,68 @@ section:has([data-a=seeAccounts]) + .tiles {
 }
 
 .on-day {
-  display: block;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
   margin-top: 16px;
+}
+
+.on-day .good,
+.on-day .bad {
+  font-family: var(--amounts);
+  letter-spacing: var(--amounts-gap);
 }
 
 .summary .bars {
   margin-top: 0;
 }
 
-.summary .figures {
-  margin-top: 24px;
-  padding: 0;
-  border: 0;
+/* Outgoing and Incoming, each with its total, across the top of the card. The open one has a line
+   under it. */
+.flow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: -16px -16px 16px;
+  border-bottom: 1px solid var(--line);
 }
 
-.summary .on-day + .figures {
-  margin-top: 8px;
+.flow button {
+  position: relative;
+  min-width: 0;
+  padding: 14px 16px 12px;
+  text-align: left;
+}
+
+.flow span {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.flow b {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--amounts);
+  letter-spacing: var(--amounts-gap);
+  font-size: clamp(13px, 4.2vw, 16px); /* millions have to fit in half of a small phone */
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.flow [aria-pressed=true] span {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.flow [aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  inset: auto 16px -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
 }
 
 /* What the chart shows, and a link to the other view of it */

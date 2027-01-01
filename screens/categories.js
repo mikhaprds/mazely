@@ -15,8 +15,7 @@ import { openForm, typedValues } from '../ui/form.js';
 const TYPES = [['expense', 'Spending'], ['income', 'Income']];
 
 export function categoriesScreen() {
-  const from = ui.catsFrom === 'spending' ? 'Summary' : 'Settings';
-  return `${subHeader('Categories', ui.catsFrom, from, iconBtn('plus', 'editCategory', '', 'Add a category'))}
+  return `${subHeader('Categories', 'settings', 'Settings', iconBtn('plus', 'editCategory', '', 'Add a category'))}
     ${segmented('catType', TYPES, ui.cats)}
     <div class="card" style="margin-top:16px">${mainCats(ui.cats).map(categoryRow).join('')}</div>`;
 }
@@ -127,10 +126,7 @@ export const categoriesActions = {
     // Changed in place, so it can slide open.
     $(`[data-a=openCat][data-id="${CSS.escape(d.id)}"]`).setAttribute('aria-expanded', open);
   },
-  categories: d => {
-    ui.catsFrom = d.id;
-    go('categories');
-  },
+  categories: () => go('categories'),
   catType: d => {
     ui.cats = d.id;
     render();

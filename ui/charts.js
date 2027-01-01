@@ -59,18 +59,18 @@ document.addEventListener('pointerdown', point, { passive: true });
 document.addEventListener('pointercancel', () => document.querySelectorAll('.plot .area.on').forEach(leave));
 
 // ---------- A month as a calendar ----------
-// Darker days had more spending than the others. Tapping one chooses it.
+// Darker days had more spending than the others, or more coming in. Tapping one chooses it.
 const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-export function calendar(month, spent, chosen) {
-  const amounts = Object.values(spent).sort((a, b) => a - b), first = new Date(month.start + 'T00:00:00Z').getUTCDay();
+export function calendar(month, byDay, chosen, incoming) {
+  const amounts = Object.values(byDay).sort((a, b) => a - b), first = new Date(month.start + 'T00:00:00Z').getUTCDay();
   const level = amount => 1 + Math.min(3, Math.floor(amounts.indexOf(amount) / amounts.length * 4));
   const cells = [];
   for (let date = month.start; date <= month.end; date = L.addDays(date, 1)) {
-    const amount = spent[date], number = `<span>${+date.slice(8)}</span>`, now = date === today ? ' aria-current="date"' : '';
+    const amount = byDay[date], number = `<span>${+date.slice(8)}</span>`, now = date === today ? ' aria-current="date"' : '';
     if (date > today) cells.push(`<div class="ahead">${number}</div>`);
-    else cells.push(`<button type="button" class="${amount ? `l${level(amount)}` : ''}" data-a="seeDay" data-id="${date}"${now} aria-pressed="${date === chosen}" aria-label="${weekday(date)}: ${money(amount || 0)} spent">${number}${amount ? `<small class="num">${shortMoney(amount).slice(1)}</small>` : ''}</button>`);
+    else cells.push(`<button type="button" class="${amount ? `l${level(amount)}` : ''}" data-a="seeDay" data-id="${date}"${now} aria-pressed="${date === chosen}" aria-label="${weekday(date)}: ${money(amount || 0)} ${incoming ? 'came in' : 'spent'}">${number}${amount ? `<small class="num">${shortMoney(amount).slice(1)}</small>` : ''}</button>`);
   }
-  return `<div class="calendar" role="group" aria-label="Spending by day in ${monthYear(month.start)}">${WEEK.map(d => `<b aria-hidden="true">${d}</b>`).join('')}${'<i></i>'.repeat(first)}${cells.join('')}</div>`;
+  return `<div class="calendar" role="group" aria-label="${incoming ? 'Money in' : 'Spending'} by day in ${monthYear(month.start)}">${WEEK.map(d => `<b aria-hidden="true">${d}</b>`).join('')}${'<i></i>'.repeat(first)}${cells.join('')}</div>`;
 }
 
 // ---------- A ring of slices ----------

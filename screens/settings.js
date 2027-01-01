@@ -18,7 +18,7 @@ export function settingsScreen() {
   const button = (action, icon, title, note) => `<button type="button" class="row" data-a="${action}" data-id="">${emoji(icon)}${text(title, note)}</button>`;
   const page = (action, id, icon, title, note) => `<button type="button" class="row go" data-a="${action}" data-id="${id}">${emoji(icon)}${text(title, note)}${svg('right')}</button>`;
   const count = (list, word) => (list.length ? plural(list.length, word) : 'None yet');
-  const categories = page('categories', 'settings', '🏷️', 'Categories', `${all.length - subs} categories${subCount}`)
+  const categories = page('categories', '', '🏷️', 'Categories', `${all.length - subs} categories${subCount}`)
     + page('seeList', 'budgets', '💰', 'Budgets', count(state.budgets, 'budget')) + page('seeList', 'goals', '🎯', 'Goals', count(state.goals, 'goal'));
   const toggle = (action, icon, title, on) => `<button type="button" class="row" role="switch" aria-checked="${on}" data-a="${action}">${emoji(icon)}<span class="grow"><span class="t wrap">${title}</span></span><span class="switch" aria-hidden="true"></span></button>`;
   const home = card(toggle('hideTotal', '💰', 'Show total balance', !hideTotal) + page('arrange', '', '🧩', 'Arrange Home', 'What shows, and in what order'));

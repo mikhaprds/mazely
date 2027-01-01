@@ -7,7 +7,7 @@ import { comeIn, redraw } from '../ui/redraw.js';
 import { go, render } from '../ui/router.js';
 import { day, money, monthYear, plural, shortMoney, shortMonth, shortMonthYear, signed, toInput, weekday } from '../ui/format.js';
 import { accName, accOf, byId, catOf, newest, parentOf, sum } from '../ui/lookups.js';
-import { catChip, colorOf, iconBtn, iconOf, iconSrc, ring, svg } from '../ui/icons.js';
+import { catChip, colorOf, iconOf, iconSrc, ring, svg } from '../ui/icons.js';
 import { byDay, card, empty, section, segmented, subHeader } from '../ui/parts.js';
 import { calendar, donut } from '../ui/charts.js';
 import { GLIDE, move } from '../ui/motion.js';
@@ -27,24 +27,37 @@ export function spendingScreen() {
 const monthPicker = (month, { first = false, last = month.end >= today } = {}) => `<div class="period"><button class="icon-btn" data-a="shift" data-id="-1" aria-label="Earlier" ${first ? 'disabled' : ''}>${svg('left')}</button><span>${monthYear(month.start)}</span><button class="icon-btn" data-a="shift" data-id="1" aria-label="Later" ${last ? 'disabled' : ''}>${svg('right')}</button></div>`;
 
 // ---------- Overview ----------
+// Outgoing is what was spent, and Incoming is what came in, each with its total for the month.
 // Monthly has a bar for each month. Daily has a calendar, and everything under it is for the
 // day chosen there.
+const incoming = () => ui.flow === 'in';
+const totalOf = totals => (incoming() ? totals.income + totals.interest : totals.spent);
+const catsOf = totals => L.groupCats(incoming() ? totals.inByCat : totals.byCat, state.categories);
+// With a plus if it came in, or a minus if it was spent.
+const flowMoney = amount => money(incoming() ? amount : -amount, true);
 function summary() {
-  const month = L.monthPeriod(ui.anchor), daily = ui.span === 'day';
-  const spentOn = daily && L.spentByDay(state, month.start, month.end), date = daily && chosenDay(month, spentOn);
-  const { start, end } = daily ? { start: date, end: date } : month, totals = L.totals(state, start, end);
-  const figure = (label, amount) => `<div><span>${label}</span>${signed(amount)}</div>`;
+  const month = L.monthPeriod(ui.anchor), daily = ui.span === 'day', inMonth = L.totals(state, month.start, month.end);
+  const byDate = daily && L.amountByDay(state, month.start, month.end, incoming()), date = daily && chosenDay(month, byDate);
+  const { start, end } = daily ? { start: date, end: date } : month, totals = daily ? L.totals(state, start, end) : inMonth, total = totalOf(totals);
+  const tab = (id, label, amount) => `<button type="button" data-a="flow" data-id="${id}" aria-pressed="${ui.flow === id}"><span>${label}</span>${signed(amount)}</button>`;
+  const tabs = `<div class="flow num">${tab('out', 'Outgoing', -inMonth.spent)}${tab('in', 'Incoming', inMonth.income + inMonth.interest)}</div>`;
   const head = `<div class="by"><b>${daily ? 'By day' : 'By month'}</b><button class="link" data-a="span" data-id="${daily ? 'month' : 'day'}">${daily ? 'See monthly' : 'See daily'}</button></div>`;
-  const nothing = daily ? empty('🌤️', `Nothing spent ${date === today ? 'today' : 'on this day'}`, 'Darker days in the calendar had more spending.') : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.');
+  const onDay = daily && `<div class="on-day"><b>${date === today ? 'Today' : weekday(date)}</b>${total ? signed(incoming() ? total : -total) : ''}</div>`;
   return `${monthPicker(month)}
-    <div class="card pad summary">${head}${daily ? calendar(month, spentOn, date) + `<b class="on-day">${date === today ? 'Today' : weekday(date)}</b>` : monthBars(month)}<div class="two num figures">${figure('Spent', -totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
-    ${section('By category', totals.spent ? categoryList(totals, { start, end }) : nothing, iconBtn('edit', 'categories', 'spending', 'Edit categories'))}`;
+    <div class="card pad summary">${tabs}${head}${daily ? calendar(month, byDate, date, incoming()) + onDay : monthBars(month)}</div>
+    ${section('By category', total ? categoryList(totals, { start, end }) : nothing(daily && date))}`;
 }
-// Today at first. In an older month, the last day with spending.
-function chosenDay({ start, end }, spentOn) {
+// `date` is the chosen day, if it's by day.
+function nothing(date) {
+  const when = date === today ? 'today' : 'on this day';
+  if (incoming()) return date ? empty('🌤️', `Nothing came in ${when}`, 'Darker days in the calendar had more coming in.') : empty('🪙', 'Nothing came in yet', 'Tap the plus button to log income.');
+  return date ? empty('🌤️', `Nothing spent ${when}`, 'Darker days in the calendar had more spending.') : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.');
+}
+// Today at first. In an older month, the last day with any.
+function chosenDay({ start, end }, byDate) {
   const inMonth = date => date >= start && date <= end;
   if (inMonth(ui.day)) return ui.day;
-  return inMonth(today) ? today : Object.keys(spentOn).sort().at(-1) || end;
+  return inMonth(today) ? today : Object.keys(byDate).sort().at(-1) || end;
 }
 // Six months ending at the current one, or at the chosen one if it's older.
 function monthBars(chosen) {
@@ -54,37 +67,37 @@ function monthBars(chosen) {
     month = L.monthPeriod(L.addDays(month.start, -1));
     months.push(month);
   }
-  const bars = months.slice(-6).reverse().map(m => ({ start: m.start, spent: L.totals(state, m.start, m.end).spent }));
-  const most = Math.max(1, ...bars.map(b => b.spent));
-  const bar = ({ start, spent }) => `<button data-a="pick" data-id="${start}" aria-pressed="${start === chosen.start}" aria-label="${monthYear(start)}: ${money(spent)} spent"><span class="num">${spent ? shortMoney(spent) : ''}</span><i style="height:${spent / most * 100}px"></i><span>${shortMonth(start)}</span></button>`;
+  const bars = months.slice(-6).reverse().map(m => ({ start: m.start, amount: totalOf(L.totals(state, m.start, m.end)) }));
+  const most = Math.max(1, ...bars.map(b => b.amount));
+  const bar = ({ start, amount }) => `<button data-a="pick" data-id="${start}" aria-pressed="${start === chosen.start}" aria-label="${monthYear(start)}: ${money(amount)} ${incoming() ? 'came in' : 'spent'}"><span class="num">${amount ? shortMoney(amount) : ''}</span><i style="height:${amount / most * 100}px"></i><span>${shortMonth(start)}</span></button>`;
   return `<div class="bars">${bars.map(bar).join('')}</div>`;
 }
-// Categories from most to least spent, under a chart of the same thing. Each ring starts where
+// Categories from the most to the least, under a chart of the same thing. Each ring starts where
 // the one above ended, like the slices do. Subcategories are always shown.
 // Tapping one leaves only that category, with its transactions under it, until it's closed. It
 // stays at the top of the screen while they scroll.
 function categoryList(totals, { start, end }) {
-  const list = L.groupCats(totals.byCat, state.categories), open = openedCat(totals);
+  const list = catsOf(totals), all = totalOf(totals), open = openedCat(totals);
   const link = id => `data-a="seeCat" data-id="${esc(id)}"`, pressed = id => (open ? `aria-pressed="${id === ui.seenCat}"` : '');
-  const line = (category, name, amount) => `<span class="with">${catChip(category)}<span>${esc(name)}</span></span><span class="num">${money(-amount)}</span>`;
+  const line = (category, name, amount) => `<span class="with">${catChip(category)}<span>${esc(name)}</span></span><span class="num">${flowMoney(amount)}</span>`;
   // What isn't in a subcategory has the main category's icon.
   const subLines = c => c.subs.length && `<div class="sublist">${c.subs.map(s => `<button ${link(s.id)} ${pressed(s.id)}>${line(catOf(s.id), catOf(s.id).name, s.sum)}</button>`).join('')}${c.own ? `<div>${line(catOf(c.id), 'Other', c.own)}</div>` : ''}</div>`;
   let from = 0;
   const rows = list.map(c => {
-    const category = catOf(c.id), share = c.sum / totals.spent, percent = share < .01 ? '&lt;1%' : `${Math.round(share * 100)}%`;
-    const icon = ring(catChip(category), share, { start: from, label: 'of spending', color: colorOf(category) });
+    const category = catOf(c.id), share = c.sum / all, percent = share < .01 ? '&lt;1%' : `${Math.round(share * 100)}%`;
+    const icon = ring(catChip(category), share, { start: from, label: incoming() ? 'of money in' : 'of spending', color: colorOf(category) });
     from += share;
-    return `<button class="row" ${link(c.id)} ${pressed(c.id)}>${icon}<span class="grow"><span class="t">${esc(category.name)}</span><span class="s num">${percent}</span></span><span class="amt num">${money(-c.sum)}</span></button>`;
+    return `<button class="row" ${link(c.id)} ${pressed(c.id)}>${icon}<span class="grow"><span class="t">${esc(category.name)}</span><span class="s num">${percent}</span></span><span class="amt num">${flowMoney(c.sum)}</span></button>`;
   });
-  const chart = donut(list.map(c => ({ share: c.sum / totals.spent, chip: catChip(catOf(c.id)), color: colorOf(catOf(c.id)), attrs: link(c.id), off: open && c.id !== open.id })));
+  const chart = donut(list.map(c => ({ share: c.sum / all, chip: catChip(catOf(c.id)), color: colorOf(catOf(c.id)), attrs: link(c.id), off: open && c.id !== open.id })));
   if (!open) return card(chart + list.map((c, i) => `<div class="cat">${rows[i]}${subLines(c) || ''}</div>`).join(''));
-  const found = state.tx.filter(t => t.type === 'expense' && !t.skip && t.date >= start && t.date <= end && [t.categoryId, catOf(t.categoryId).parentId].includes(ui.seenCat)).sort(newest);
+  const found = state.tx.filter(t => (incoming() ? L.cameIn(t) : t.type === 'expense') && !t.skip && t.date >= start && t.date <= end && [t.categoryId, catOf(t.categoryId).parentId].includes(ui.seenCat)).sort(newest);
   const close = `<button type="button" class="arrow" data-a="closeCat" aria-label="Close, and show all categories">${svg('x')}</button>`;
   return card(chart) + `<div class="chosen"><div class="pin"><div class="card"><div class="cat"><div class="head">${rows[list.findIndex(c => c.id === open.id)]}${close}</div></div></div></div>
     ${open.subs.length ? `<div class="card branch">${subLines(open)}</div>` : ''}<div class="lip"></div><div class="under">${byDay(found)}</div></div>`;
 }
 // The category that's open, with its totals. None if nothing in it is left.
-const openedCat = totals => ui.seenCat && L.groupCats(totals.byCat, state.categories).find(c => c.id === ui.seenCat || c.subs.some(s => s.id === ui.seenCat));
+const openedCat = totals => ui.seenCat && catsOf(totals).find(c => c.id === ui.seenCat || c.subs.some(s => s.id === ui.seenCat));
 // The category and its subcategories glide from where they were tapped to the top, and back to
 // their place when it's closed. The page itself is moved at once, so only they travel.
 function showCat(id) {
@@ -196,8 +209,8 @@ function foundTotals(list) {
   const total = (...types) => sum(list, t => (types.includes(t.type) && !t.skip ? t.amount : 0));
   const spent = total('expense'), cameIn = total('income', 'interest');
   const parts = [
-    spent && `<span>Spent ${signed(-spent)}</span>`,
-    cameIn && `<span>Money in ${signed(cameIn)}</span>`,
+    spent && `<span>Outgoing ${signed(-spent)}</span>`,
+    cameIn && `<span>Incoming ${signed(cameIn)}</span>`,
     !spent && !cameIn && `<span>${plural(list.length, 'transaction')}</span>`,
   ].filter(Boolean).join('');
   return `<div class="card pad found"><div class="num">${parts}</div><button class="link" data-a="clearFilters">Clear</button></div>`;
@@ -249,7 +262,7 @@ function closeSearch() {
 
 // ---------- Actions ----------
 // What's different in another month. The chart and the arrows stay where they are.
-const MONTH = '.period span, .calendar, .on-day, .figures b, .summary ~ *, #list';
+const MONTH = '.period span, .calendar, .on-day, .flow b, .summary ~ *, #list';
 function openTransactions(filters = {}) {
   ui.listFrom = ui.tab;
   ui.listFromY = scrollY;
@@ -293,6 +306,13 @@ export const spendingActions = {
   // Tapping it again closes it, or goes from a subcategory to all of its category.
   seeCat: d => showCat(ui.seenCat === d.id ? catOf(d.id).parentId || '' : d.id),
   closeCat: () => showCat(''),
+  flow: d => {
+    if (d.id === ui.flow) return;
+    Object.assign(ui, { flow: d.id, seenCat: '' });
+    render();
+    comeIn('.flow ~ *, .summary ~ *', d.id === 'in' ? 1 : -1);
+    $(`[data-a=flow][data-id=${d.id}]`)?.focus({ preventScroll: true });
+  },
   span: d => {
     Object.assign(ui, { span: d.id, seenCat: '' });
     render();
@@ -303,7 +323,7 @@ export const spendingActions = {
     const side = Math.sign(d.id.localeCompare(view.querySelector('.calendar [aria-pressed=true]')?.dataset.id || d.id));
     Object.assign(ui, { day: d.id, seenCat: '' });
     render();
-    if (side) comeIn('.on-day, .figures b, .summary ~ *', side);
+    if (side) comeIn('.on-day, .summary ~ *', side);
     $(`[data-a=seeDay][data-id="${d.id}"]`)?.focus({ preventScroll: true });
   },
   seeBudgetCat: d => openTransactions({ cat: d.id, when: d.when, budget: d.budget }),

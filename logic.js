@@ -429,20 +429,22 @@ export function upcoming(state, today, end) {
 // ---------- Totals ----------
 // An entry with `skip` still moves its account's balance, but isn't counted as spending or income.
 export function totals(state, start, end) {
-  const byCat = {};
+  const byCat = {}, inByCat = {};
   let spent = 0, income = 0, interest = 0;
   for (const t of state.tx) {
     if (t.date < start || t.date > end || t.skip) continue;
     if (t.type === 'expense') { spent += t.amount; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount; }
     if (t.type === 'income') income += t.amount;
     if (t.type === 'interest') interest += t.amount;
+    if (cameIn(t)) inByCat[t.categoryId] = (inByCat[t.categoryId] || 0) + t.amount;
   }
-  return { spent, income, interest, byCat };
+  return { spent, income, interest, byCat, inByCat };
 }
-// What was spent on each day, for days with any.
-export function spentByDay(state, start, end) {
+export const cameIn = t => t.type === 'income' || t.type === 'interest';
+// What was spent on each day, or what came in, for days with any.
+export function amountByDay(state, start, end, incoming) {
   const days = {};
-  for (const t of state.tx) if (t.type === 'expense' && !t.skip && t.date >= start && t.date <= end) days[t.date] = (days[t.date] || 0) + t.amount;
+  for (const t of state.tx) if ((incoming ? cameIn(t) : t.type === 'expense') && !t.skip && t.date >= start && t.date <= end) days[t.date] = (days[t.date] || 0) + t.amount;
   return days;
 }
 // All accounts together at the end of each day: cash and banks, minus what's owed on cards.
