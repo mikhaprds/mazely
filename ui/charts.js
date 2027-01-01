@@ -80,14 +80,17 @@ export function calendar(month, byDay, chosen, incoming) {
 const SIZE = 240, OUTER = 96, HOLE = 48, APART = 44;
 const at = (turn, radius) => [SIZE / 2 + radius * Math.sin(turn * 2 * Math.PI), SIZE / 2 - radius * Math.cos(turn * 2 * Math.PI)];
 const spot = (turn, radius) => at(turn, radius).map(n => n.toFixed(2)).join(' ');
+// A slice can't start and end at the same spot, so one that's everything is two whole circles.
+const circle = radius => `M${spot(0, radius)}A${radius} ${radius} 0 1 1 ${spot(.5, radius)}A${radius} ${radius} 0 1 1 ${spot(0, radius)}Z`;
 export function donut(slices) {
   const list = L.joinTiny(slices);
-  if (list.length < 2) return '';
+  if (!list.length) return '';
   const placed = [];
   let start = 0;
   const parts = list.map(({ share, chip, color, attrs = '', off }) => {
-    const end = start + share, large = share > .5 ? 1 : 0, middle = start + share / 2;
-    const slice = `<path ${off ? 'class="off" ' : ''}${attrs} ${tint(color)} d="M${spot(start, OUTER)}A${OUTER} ${OUTER} 0 ${large} 1 ${spot(end, OUTER)}L${spot(end, HOLE)}A${HOLE} ${HOLE} 0 ${large} 0 ${spot(start, HOLE)}Z"/>`;
+    const end = start + share, large = share > .5 ? 1 : 0, whole = share > .9995, middle = whole ? 0 : start + share / 2;
+    const shape = whole ? circle(OUTER) + circle(HOLE) : `M${spot(start, OUTER)}A${OUTER} ${OUTER} 0 ${large} 1 ${spot(end, OUTER)}L${spot(end, HOLE)}A${HOLE} ${HOLE} 0 ${large} 0 ${spot(start, HOLE)}Z`;
+    const slice = `<path ${off ? 'class="off" ' : ''}${attrs} ${tint(color)} fill-rule="evenodd" d="${shape}"/>`;
     start = end;
     const [x, y] = at(middle, OUTER);
     const fits = chip && share >= .05 && placed.every(p => Math.hypot(p[0] - x, p[1] - y) >= APART);
