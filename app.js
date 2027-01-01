@@ -27,6 +27,7 @@ import { payLaterActions } from './screens/pay-later.js';
 import { utangActions } from './screens/utang.js';
 import { categoriesActions } from './screens/categories.js';
 import { settingsActions } from './screens/settings.js';
+import { appearanceActions } from './screens/appearance.js';
 import { arrangeActions } from './screens/arrange.js';
 import { budgetActions } from './screens/budgets.js';
 import { goalActions } from './screens/goals.js';
@@ -71,6 +72,7 @@ const actions = {
   ...utangActions,
   ...categoriesActions,
   ...settingsActions,
+  ...appearanceActions,
   ...arrangeActions,
   ...budgetActions,
   ...goalActions,

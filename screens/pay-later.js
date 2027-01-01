@@ -2,48 +2,20 @@
 import * as L from '../logic.js';
 import { $, esc, toast } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
-import { day, isLate, money, overdue, plural } from '../ui/format.js';
-import { accOf, accounts, byId, catOf, isAsset, isCardPlan, providerOf, PROVIDERS, providersInUse, splitPlan, sum, timeFor } from '../ui/lookups.js';
-import { catChip, iconBtn, laterChip, ring, svg } from '../ui/icons.js';
+import { day, groupDigits, isLate, money, overdue, plural, toInput } from '../ui/format.js';
+import { accOf, accounts, byId, catOf, isAsset, keepPayLater, payLaterAccounts, payLaterName, payLaters, providerOf, splitPlan, sum, timeFor } from '../ui/lookups.js';
+import { catChip, emoji, iconBtn, laterChip, ring, svg } from '../ui/icons.js';
 import { accLabel, card, details, doneTag, dueStatus, empty, figure, muted, row, section, subHeader, track } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
-import { chooseUsual, openForm, payWith, USUAL_PAY } from '../ui/form.js';
+import { chooseUsual, openForm, payWith, typedValues, USUAL_PAY } from '../ui/form.js';
+import { entryCard, nameField, paidWithLines, refreshEntry, suggest } from '../ui/entry.js';
 import { accountForm } from './accounts.js';
 
 // ---------- The tab ----------
-export function payLaterTab() {
-  // Items that are fully paid aren't listed: their payments are in the transactions.
-  const open = state.plans.filter(plan => !isCardPlan(plan)).map(plan => ({ plan, info: L.planInfo(state, plan) })).filter(item => item.info.left);
-  if (!open.length) {
-    return `<section>${empty('🧾', 'No pay later yet', 'Add what you bought on SPayLater, LazPayLater, GGives, Home Credit, or Atome.', '<button class="btn" data-a="editPlan">Add an item</button>')}</section>`;
-  }
-  open.sort((a, b) => (a.info.next < b.info.next ? -1 : 1));
-  // A row for each account, in the order they're due. Items that aren't on one have
-  // their own rows.
-  const providers = [...new Set(open.map(item => providerOf(item.plan) || item))];
-  const rows = providers.map(x => (typeof x === 'string' ? providerRow(x, open.filter(item => providerOf(item.plan) === x)) : itemRow(x, true)));
-  // The same two amounts as the rows, added up: what's next on each one, and all that's left.
-  const next = sum(providers, x => (typeof x === 'string' ? nextBill(open.filter(item => providerOf(item.plan) === x)).amount : x.plan.amount));
-  const left = sum(open, item => item.info.remaining);
-  return section(`<span class="num">${money(next)} to pay</span>`, card(rows.join('')), left > next ? `<span class="muted num">of ${money(left)} left</span>` : '');
-}
 // The next bill on an account covers everything due in the same month.
 function nextBill(items) {
   const end = L.billEnd(state, items.map(x => x.plan), today), { next } = items[0].info;
   return { end, next, late: isLate(next), amount: sum(items, x => L.planDue(state, x.plan, end) * x.plan.amount) };
-}
-function providerRow(provider, items) {
-  const bill = nextBill(items), total = sum(items, x => x.plan.amount * x.plan.count), left = sum(items, x => x.info.remaining);
-  return row({
-    action: 'openLater',
-    id: provider,
-    chip: ring(laterChip(provider), 1 - left / total),
-    title: provider,
-    note: bill.late ? overdue(bill.next) : `Due ${day(bill.next)}`,
-    amount: money(bill.amount),
-    small: left > bill.amount ? `of ${money(left)} left` : 'last one',
-    late: bill.late,
-  });
 }
 export function itemRow({ plan, info }, showDate, showAmount = true) {
   const late = showDate && isLate(info.next);
@@ -68,12 +40,17 @@ export function laterScreen() {
     .map(plan => ({ plan, info: L.planInfo(state, plan) }))
     .filter(item => item.info.left)
     .sort((a, b) => (a.info.next < b.info.next ? -1 : 1));
+  const mine = payLaterAccounts().find(x => x.name === provider), buttons = (mine ? iconBtn('edit', 'editLater', provider, 'Edit pay later') : '') + iconBtn('plus', 'addItem', provider, `Add to ${provider}`);
+  const header = subHeader(laterChip(provider) + esc(provider), '', 'the last screen', buttons, 'back');
+  if (!items.length) {
+    return `${header}${figure(money(0), muted('Nothing to pay'))}<section>${empty('🛍️', 'No items yet', `What you buy with ${esc(provider)} shows up here, and its payments show up in Bills.`, `<button class="btn" data-a="addItem" data-id="${esc(provider)}">Add one</button>`)}</section>`;
+  }
   const bill = nextBill(items), left = sum(items, x => x.info.remaining);
   const showDates = items.some(x => x.info.next !== bill.next);
   // Tapping it changes it for every item here. They can also have different ones.
   const { accountId } = items[0].plan, same = items.every(x => x.plan.accountId === accountId);
   const usual = { action: 'laterAccount', id: provider, label: USUAL_PAY + svg('right'), value: same ? accLabel(accOf(accountId)) : 'Different accounts' };
-  return `${subHeader(esc(provider), '', 'the last screen', iconBtn('plus', 'addItem', provider, `Add to ${provider}`), 'back')}
+  return `${header}
     ${figure(money(bill.amount), dueStatus(bill.next))}
     ${details([
       usual,
@@ -82,6 +59,37 @@ export function laterScreen() {
     <button class="btn wide" data-a="payLater" data-id="${bill.end + esc(provider)}">Mark as paid</button>
     ${section('Items', card(items.map(x => itemRow(x, showDates, items.length > 1)).join('')))}`;
 }
+
+// Renames it, or removes it once there's nothing left to pay. It's added in Accounts.
+function laterForm(old) {
+  const ofThis = state.plans.filter(plan => providerOf(plan) === old), isPaid = !ofThis.some(plan => L.planInfo(state, plan).left);
+  openForm({
+    title: 'Edit pay later',
+    values: { name: old },
+    fields: [{ key: 'name', label: 'Name', type: 'text' }],
+    check: v => laterNameError(v.name, old),
+    danger: isPaid && { label: 'Remove', ask: 'Remove?', run() {
+      close();
+      commit(() => { state.settings.payLaters = payLaterAccounts().filter(x => x.name !== old); }, `${old} removed. Past payments stay.`);
+    } },
+    save({ name }) {
+      if (ui.tab === 'later' && ui.id === old) ui.id = name;
+      commit(() => {
+        const list = payLaterAccounts();
+        // Older items have both in the name, so they're split first.
+        for (const plan of ofThis) Object.assign(plan, { name: splitPlan(plan)[1], provider: name });
+        state.settings.payLaters = list.map(x => (x.name === old ? { ...x, name } : x));
+      }, 'Changes saved');
+    },
+  });
+}
+export const laterNameError = (name, old) => (payLaterAccounts().some(x => x.name !== old && x.name.toLowerCase() === payLaterName(name).toLowerCase()) ? { name: 'You already have this one.' } : {});
+
+// What's left on each one, for its tile in Accounts.
+export const payLaterTotals = () => payLaterAccounts().map(({ name }) => ({
+  name,
+  left: sum(state.plans.filter(plan => providerOf(plan) === name), plan => L.planInfo(state, plan).remaining),
+}));
 
 // ---------- One item ----------
 function showPlan(plan) {
@@ -104,48 +112,87 @@ export function newPlanDefaults(provider) {
   let first = last ? last.next : L.addMonths(today, 1);
   while (first <= today) first = L.addMonths(first, 1, last.plan.day);
   const list = accounts();
+  const usual = payLaterAccounts().find(x => x.name === provider)?.payFrom;
   const account = list.find(a => a.id === last?.plan.accountId)
+    || list.find(a => a.id === usual)
     || (provider === 'Card installment' && list.find(a => a.type === 'card'))
     || list.find(isAsset)
     || list[0];
   return { first, accountId: account.id };
 }
 
-// `addTo` is the pay later account to add to, when that's already known.
+// The ones you've used, and one to add another by its name. Choosing it asks for the name.
+export const payLaterOptions = (prefix = '') => [...payLaters().map(name => [prefix + name, name, laterChip(name)]), [prefix, 'Other pay later', emoji('🧾')]];
+export const LATER_NAME = { key: 'other', label: 'Its name (optional)', type: 'text', optional: true, placeholder: 'SPayLater' };
+export const installmentFields = showIf => [
+  [
+    { key: 'count', label: 'How many payments', type: 'whole', min: 1, max: 120, showIf },
+    { key: 'each', label: 'Each payment', type: 'money', required: true, showIf },
+  ],
+  { key: 'first', label: 'First due date', type: 'date', showIf, hint: 'Payments are monthly. With interest, change "Each payment" to what your app shows.' },
+  { key: 'paidBefore', label: 'Payments already made', type: 'whole', min: 0, max: 120, showIf },
+];
+const perPayment = typed => {
+  const total = L.parseMoney(typed.amount || ''), count = +typed.count;
+  return total > 0 && count >= 1 ? groupDigits(toInput(Math.round(total / count))) : '';
+};
+// For a new one: splits the amount evenly, until a different payment is typed in. Until a first date
+// is typed in, it's the one where what's next is on `provider`'s next bill.
+export function newInstallments() {
+  let eachTyped = false, firstTyped = false;
+  return (key, value, typed, set, provider) => {
+    if (key === 'first') firstTyped = true;
+    if (!firstTyped && ['accountId', 'provider', 'paidBefore'].includes(key)) set('first', L.addMonths(newPlanDefaults(provider).first, -Math.min(120, +typed.paidBefore || 0)));
+    if (key === 'each') eachTyped = !!value;
+    if (!eachTyped && key !== 'each') set('each', perPayment(typed));
+  };
+}
+
+// The amount at the top is the whole price, like in a transaction. What's kept is each payment.
+// A new one is added to the pay later account `addTo`, from its page. Anywhere else, it's added like
+// any other purchase.
 function planForm(plan, addTo) {
   if (!accounts().length) {
     accountForm();
     return toast('Add an account first.');
   }
-  const names = [...new Set([...PROVIDERS, ...providersInUse()])];
   let values;
   if (plan) {
     const [provider, name] = splitPlan(plan);
-    values = { ...plan, provider, name, auto: plan.auto ? 'yes' : 'no' };
+    values = { ...plan, provider, name, amount: plan.amount * plan.count, each: plan.amount, cat: plan.categoryId, auto: plan.auto ? 'yes' : 'no' };
   } else {
-    const inUse = state.plans.filter(p => L.planInfo(state, p).left).map(providerOf);
-    const provider = addTo || PROVIDERS.find(x => !inUse.includes(x)) || '';
-    values = { provider, paidBefore: 0, ...newPlanDefaults(addTo), auto: 'no', categoryId: 'shopping' };
+    values = { provider: addTo, count: 3, paidBefore: 0, ...newPlanDefaults(addTo), auto: 'no' };
   }
+  const categories = [{ key: 'cat', label: 'Category', type: 'category', kind: 'expense', drawer: true }], fillIn = newInstallments();
   const logged = plan ? L.planInfo(state, plan).paid - plan.paidBefore : 0;
   openForm({
     page: true,
-    title: plan ? 'Edit item' : addTo ? `Add to ${addTo}` : 'Add pay later',
+    title: plan ? 'Edit item' : `Add to ${addTo}`,
     values,
+    focus: plan ? null : 'name',
     fields: [
-      { key: 'provider', label: 'Pay later account', type: 'select', optional: true, options: [...names.map(x => [x, x]), ['', 'Other']] },
-      { key: 'other', label: 'Its name (optional)', type: 'text', optional: true, placeholder: 'Tita’s store', showIf: v => !v.provider },
-      { key: 'name', label: 'What did you buy?', type: 'text', placeholder: 'Rice cooker' },
-      [
-        { key: 'amount', label: 'Each payment', type: 'money', required: true },
-        { key: 'count', label: 'How many payments', type: 'whole', min: 1, max: 120, placeholder: '3' },
-      ],
-      { key: 'first', label: 'First due date', type: 'date', hint: 'Payments are monthly, on this day.' },
-      { key: 'paidBefore', label: 'Already paid before today', type: 'whole', min: 0, max: 120 },
-      payWith(accounts(), { label: USUAL_PAY, hint: 'For a card installment, choose the card. Each payment is added to its bill.' }),
+      entryCard([nameField({ label: 'What did you buy? (optional)', placeholder: 'What did you buy?' })], { categories }),
+      ...categories,
+      { key: 'provider', label: 'Pay later account', type: 'pills', optional: true, options: payLaterOptions() },
+      { ...LATER_NAME, showIf: v => !v.provider },
+      ...installmentFields(),
+      payWith([], { ...paidWithLines(accounts()), label: USUAL_PAY, hint: 'For a card installment, choose the card. Each payment is added to its bill.' }),
       { key: 'auto', label: 'On the due date', type: 'seg', options: [['no', 'Ask me first'], ['yes', 'Log it for me']] },
-      { key: 'categoryId', label: 'Category', type: 'category', kind: 'expense' },
     ],
+    refresh: typed => refreshEntry(byId('categories', typed.catSub || typed.cat)),
+    onInput(key, value, set) {
+      const typed = typedValues();
+      if (key === 'name') suggest(value, 'expense', typed.catSub || typed.cat, true);
+      if (!plan) {
+        fillIn(key, value, typed, set, typed.provider);
+        if (key === 'provider') set('accountId', newPlanDefaults(value).accountId);
+        return;
+      }
+      // What each payment was stays the same when only the number of them is changed.
+      if (key === 'amount') set('each', perPayment(typed));
+      const each = L.parseMoney(typed.each || '');
+      if ((key === 'each' || key === 'count') && each > 0 && +typed.count >= 1) set('amount', groupDigits(toInput(each * typed.count)));
+    },
     check: v => (v.paidBefore + logged > v.count ? { paidBefore: `You already have ${plural(logged, 'logged payment')}. That's more than ${v.count} in total.` } : {}),
     danger: plan && {
       label: 'Delete',
@@ -154,15 +201,26 @@ function planForm(plan, addTo) {
         commit(() => { state.plans = state.plans.filter(x => x !== plan); }, 'Deleted. Past payments stay.');
       },
     },
-    save: ({ other, ...v }) => commit(() => {
-      const item = plan || { id: L.uid() }, sameDate = plan && plan.first === v.first;
-      Object.assign(item, v, {
-        provider: v.provider || other || '',
-        auto: v.auto === 'yes',
-        day: sameDate ? plan.day : +v.first.slice(8),
-      });
-      if (!plan) state.plans.push(item);
-    }, plan ? 'Changes saved' : `${v.name} added`),
+    save(v) {
+      const name = v.name || catOf(v.cat).name;
+      commit(() => {
+        const item = plan || { id: L.uid() }, sameDate = plan && plan.first === v.first;
+        Object.assign(item, {
+          provider: v.provider || payLaterName(v.other),
+          name,
+          amount: v.each,
+          count: v.count,
+          paidBefore: v.paidBefore,
+          first: v.first,
+          day: sameDate ? plan.day : +v.first.slice(8),
+          auto: v.auto === 'yes',
+          accountId: v.accountId,
+          categoryId: v.cat,
+        });
+        if (!plan) state.plans.push(item);
+        keepPayLater(item.provider);
+      }, plan ? 'Changes saved' : `${name} added`);
+    },
   });
 }
 
@@ -239,8 +297,9 @@ function payOneForm(plan) {
 
 export const payLaterActions = {
   plan: d => showPlan(byId('plans', d.id)),
-  editPlan: d => planForm(d.id && byId('plans', d.id)),
+  editPlan: d => planForm(byId('plans', d.id)),
   addItem: d => planForm(null, d.id),
+  editLater: d => laterForm(d.id),
   // For everything on a pay later account
   laterAccount: d => {
     const plans = state.plans.filter(plan => providerOf(plan) === d.id && L.planInfo(state, plan).left);
@@ -248,7 +307,10 @@ export const payLaterActions = {
     chooseUsual({
       list: accounts(),
       accountId: same ? plans[0].accountId : '',
-      save: accountId => commit(() => { for (const plan of plans) plan.accountId = accountId; }, 'Changes saved'),
+      save: accountId => commit(() => {
+        for (const plan of plans) plan.accountId = accountId;
+        keepPayLater(d.id, accountId);
+      }, 'Changes saved'),
     });
   },
   payPlan: d => payOneForm(byId('plans', d.id)),

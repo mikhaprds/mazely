@@ -2,7 +2,8 @@
 import * as L from '../logic.js';
 import { esc } from '../ui/dom.js';
 import { commit, persist, setState, state, today, ui } from '../ui/state.js';
-import { go, open, render } from '../ui/router.js';
+import { redraw } from '../ui/redraw.js';
+import { go, open } from '../ui/router.js';
 import { balanceMoney } from '../ui/format.js';
 import { accounts, isAsset, newest, sum } from '../ui/lookups.js';
 import { svg } from '../ui/icons.js';
@@ -48,19 +49,21 @@ export function homeScreen() {
   return header + sample + accountsBlock + homeParts().filter(isShown).map(part => draw[part.id]()).join('') + backupReminder();
 }
 
+const receipt = content => `<div class="receipt">${content}</div>`;
+
 // What you have leads the page: the total, then each account in a short list. With
 // only one account, that account takes the total's place. The total can be
 // switched off in Settings.
 function accountGroups(list) {
   const own = list.filter(isAsset), more = seeAll('seeAccounts');
   const rows = card((own.length ? own : list).map(accountRow).join(''));
-  if (!own.length || state.settings.hideTotal) return section('Accounts', rows, more);
+  if (!own.length || state.settings.hideTotal) return section('Accounts', receipt(rows), more);
   const total = sum(own, a => L.balance(state, a)), single = own.length === 1;
   const amount = single
     ? `<button class="total num" data-a="account" data-id="${esc(own[0].id)}">${balanceMoney(total)}</button>`
     : `<b class="total num">${balanceMoney(total)}</b>`;
   const lead = `<div class="lead"><div class="sec"><h2>${single ? esc(own[0].name) : 'Accounts'}</h2>${more}</div>${amount}</div>`;
-  return `<section>${lead}${single ? '' : rows}</section>`;
+  return `<section>${receipt(lead + (single ? '' : rows))}</section>`;
 }
 
 // Things to pay today or already late come first. The ones for the next few days are
@@ -80,8 +83,10 @@ function goals() {
 }
 
 function latest(hasAccounts) {
-  const list = [...state.tx].sort(newest).slice(0, 10);
-  if (list.length) return section('Transactions', byDay(list), seeAll('transactions'));
+  const list = [...state.tx].sort(newest), shown = list.slice(0, 10);
+  // Once there are more, they're also one tap away at the end of the list.
+  const more = list.length > shown.length ? '<button class="btn soft wide" style="margin-top:16px" data-a="transactions">See all</button>' : '';
+  if (list.length) return section('Transactions', byDay(shown, list) + more, seeAll('transactions'));
   if (!hasAccounts) return '';
   return `<section>${empty('🧾', 'No transactions yet', 'Tap the plus button to log your first one.')}</section>`;
 }
@@ -107,7 +112,7 @@ export const homeActions = {
   hide: () => {
     state.settings.hide = !state.settings.hide;
     persist();
-    render();
+    redraw();
   },
   seeAccounts: () => {
     ui.seenFrom = 'home';

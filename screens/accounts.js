@@ -2,17 +2,18 @@
 import * as L from '../logic.js';
 import { esc } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
-import { open, render } from '../ui/router.js';
+import { comeIn, redraw } from '../ui/redraw.js';
+import { open } from '../ui/router.js';
 import { lineChart } from '../ui/charts.js';
 import { balanceMoney, day, dueFull, dueWhen, money, overdue } from '../ui/format.js';
-import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, catOf, isAsset, isCardPlan, mainFee, newest, newTx, payFrom, sum } from '../ui/lookups.js';
-import { accChip, BANKS, iconBtn, ring, svg } from '../ui/icons.js';
+import { ACCOUNT_TYPES, accName, accOf, accounts, byId, cardFees, catOf, isAsset, isCardPlan, keepPayLater, mainFee, newest, newTx, payFrom, payLaterName, sum } from '../ui/lookups.js';
+import { accChip, BANKS, iconBtn, laterChip, ring, svg } from '../ui/icons.js';
 import { accLabel, card, details, empty, figure, muted, row, section, subHeader, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { openForm, payWith, USUAL_PAY } from '../ui/form.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
 import { incomeSection } from './recurring.js';
-import { itemRow } from './pay-later.js';
+import { itemRow, laterNameError, payLaterTotals } from './pay-later.js';
 
 const isCard = a => a.type === 'card';
 
@@ -42,6 +43,12 @@ function accountTile(a) {
   const icon = state.settings.hide ? accChip(a) : ring(accChip(a), Math.max(0, owed / a.limit), { label: 'used' });
   return tile(available, available < 0 ? 'bad' : '', muted(`left of ${money(a.limit)}`), icon);
 }
+// What's left to pay on each. Its payments are in Bills.
+function payLaterTiles() {
+  const tile = ({ name, left }) => `<button type="button" class="card tile account" data-a="openLater" data-id="${esc(name)}">${laterChip(name)}<b>${esc(name)}</b><span class="sum num">${balanceMoney(left)}</span>${muted('left to pay')}</button>`;
+  const list = payLaterTotals();
+  return list.length ? section('Pay later', `<div class="tiles">${list.map(tile).join('')}</div>`) : '';
+}
 const accountTiles = list => `<div class="tiles">${list.map(accountTile).join('')}</div>`;
 
 export function accountsScreen() {
@@ -56,6 +63,7 @@ export function accountsScreen() {
   return `<div class="top"><h1>Accounts</h1><div>${iconBtn('plus', 'editAccount', '', 'Add an account')}</div></div>
     ${own.length ? section('Cash and banks', accountTiles(own), total) : ''}
     ${cards.length ? section('Credit cards', accountTiles(cards)) : ''}
+    ${payLaterTiles()}
     ${incomeSection()}
     ${balanceChart()}`;
 }
@@ -128,7 +136,7 @@ export function accountScreen() {
   const list = state.tx.filter(t => t.accountId === a.id || t.toAccountId === a.id).sort(newest);
   const top = isCard(a) ? cardDetails(a) : assetDetails(a, list);
   const latest = list.slice(0, 80).map(t => txRow(t, { date: true, here: a.id })).join('');
-  const header = subHeader(esc(accName(a)), '', 'the last screen', iconBtn('edit', 'editAccount', a.id, 'Edit account'), 'back');
+  const header = subHeader(accLabel(a), '', 'the last screen', iconBtn('edit', 'editAccount', a.id, 'Edit account'), 'back');
   if (latest) return header + top + section('Transactions', card(latest));
   const text = isCard(a) ? 'What you buy with this card will show up here.' : 'Spending, income, and transfers will show up here.';
   return `${header}${top}<section>${empty('🧾', 'No transactions yet', text, `<button class="btn" data-a="addHere" data-id="${esc(a.id)}">Add one</button>`)}</section>`;
@@ -168,18 +176,20 @@ export function accountForm(a) {
   const fee = a && mainFee(a);
   Object.assign(values, { fee: fee?.amount, feeDate: fee?.next, feeFreq: fee?.freq || 'yearly' });
   const typeOf = v => v.type || values.type;
-  const forCard = v => typeOf(v) === 'card';
+  const forCard = v => typeOf(v) === 'card', forLater = v => typeOf(v) === 'later';
   const hasFee = v => forCard(v) && L.parseMoney(v.fee || '') > 0;
   const canEarn = v => ['bank', 'ewallet'].includes(typeOf(v)), earns = v => canEarn(v) && v.earn === 'yes';
   const percent = (key, label) => ({ key, label, type: 'decimal', min: 0, max: 100, showIf: earns });
 
   const types = Object.entries(ACCOUNT_TYPES).map(([id, { label }]) => [id, id === 'card' ? 'Card' : label]);
+  // It has no balance of its own, so it's kept apart from the accounts. It needs one to pay from.
+  if (own.length) types.push(['later', 'Pay later']);
   const type = { key: 'type', label: 'Type', type: 'seg', options: types, hideLabel: true };
   const balance = { type: 'money', big: true, zeroOk: true, negativeOk: true, placeholder: '0' };
   const now = { ...balance, key: 'now', label: a && isCard(a) ? 'You owe' : 'Balance' };
   // Entries dated before today don't change it.
-  const opening = { ...balance, key: 'opening', label: 'Balance', showIf: v => !forCard(v) };
-  const payFromField = payWith(own, { key: 'payFrom', label: USUAL_PAY, optional: !!a, showIf: forCard });
+  const opening = { ...balance, key: 'opening', label: 'Balance', showIf: v => !forCard(v) && !forLater(v) };
+  const payFromField = payWith(own, { key: 'payFrom', label: USUAL_PAY, optional: !!a, showIf: v => forCard(v) || forLater(v) });
   const openingDebt = [
     { key: 'openDue', label: 'Last statement', type: 'money', zeroOk: true, placeholder: '0 if paid', showIf: forCard },
     { key: 'openUnbilled', label: 'Unbilled since then', type: 'money', zeroOk: true, placeholder: '0 if none', showIf: forCard },
@@ -196,12 +206,12 @@ export function accountForm(a) {
       {
         group: 'entry',
         fields: [
-          { key: 'logo', type: 'icon', small: true, optional: true },
+          { key: 'logo', type: 'icon', small: true, optional: true, showIf: v => !forLater(v) },
           { key: 'name', label: 'Name', type: 'text', placeholder: 'Account name', hideLabel: true },
           a ? now : opening,
         ],
       },
-      { key: 'color', label: 'Color', type: 'color' },
+      { key: 'color', label: 'Color', type: 'color', showIf: v => !forLater(v) },
       [dayOfMonth('statementDay', 'Statement day', forCard), dayOfMonth('dueDay', 'Due day', forCard)],
       ...(a ? [] : [openingDebt]),
       ...(own.length ? [payFromField] : []),
@@ -226,11 +236,12 @@ export function accountForm(a) {
       if (['type', 'color', 'earn', 'next'].includes(key)) touched[key] = true;
       if (key === 'every' && !touched.next && value !== 'day') set('next', value === rate.every ? values.next : usualInterestDate(value));
       if (key !== 'name' || a) return;
-      if (!touched.type) set('type', /^\s*cash\s*$/i.test(value) ? 'cash' : /g-?cash|\bmaya\b/i.test(value) ? 'ewallet' : 'bank');
+      if (!touched.type) set('type', own.length && /pay ?later|ggives|billease|home credit|atome/i.test(value) ? 'later' : /^\s*cash\s*$/i.test(value) ? 'cash' : /g-?cash|\bmaya\b/i.test(value) ? 'ewallet' : 'bank');
       if (!touched.color) set('color', L.accountColor(state.accounts, { name: value }));
       if (!touched.earn) set('earn', BANKS.maribank[1].test(value) ? 'yes' : 'no');
     },
     check(v) {
+      if (forLater(v)) return laterNameError(v.name);
       if (earns(v) && v.every !== 'day') {
         const months = v.every === 'month' ? 1 : 3;
         if (v.next < today) return { next: 'Pick today or a later date.' };
@@ -243,6 +254,7 @@ export function accountForm(a) {
     },
     danger: a && { label: 'Remove account', ask: 'Remove?', run: () => removeAccount(a) },
     save: v => commit(() => {
+      if (forLater(v)) return keepPayLater(payLaterName(v.name), v.payFrom);
       const account = a || { id: L.uid(), type: typeOf(v), openDate: today, opening: v.opening || 0 };
       account.name = v.name;
       account.logo = v.logo || '';
@@ -255,7 +267,7 @@ export function accountForm(a) {
       else if (account.interest) account.interest.on = false;
       if (!a) state.accounts.push(account);
       else if (v.now !== values.now) correctBalance(a, v.now, isCard(a) && L.cardInfo(state, a, today).statement === today && today);
-    }, a ? 'Changes saved' : `${v.name} added`),
+    }, a ? 'Changes saved' : `${forLater(v) ? payLaterName(v.name) : v.name} added`),
   });
 }
 function saveCardDetails(account, v, isNew) {
@@ -406,7 +418,8 @@ export const accountActions = {
   account: d => open('account', d.id),
   chartDays: d => {
     ui.chartDays = +d.id;
-    render();
+    redraw();
+    comeIn('.plot .area');
   },
   editAccount: d => accountForm(d.id && byId('accounts', d.id)),
   // The id is the statement's month followed by the card's id.

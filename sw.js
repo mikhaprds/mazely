@@ -1,10 +1,10 @@
 // Keeps a copy of the app on the phone so it opens without signal.
 // Change VERSION whenever any file changes, so phones pick up the update, and add
 // new files to the lists below.
-const VERSION = 'kinsenas-119';
+const VERSION = 'kinsenas-120';
 
-const UI = ['category-field', 'category-match', 'charts', 'dom', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'mouse-drag', 'over-form', 'parts', 'phosphor', 'reorder', 'router', 'sheet', 'state', 'swipe-back', 'theme'];
-const SCREENS = ['accounts', 'arrange', 'bills', 'budgets', 'categories', 'goals', 'hello', 'home', 'pay-later', 'recurring', 'settings', 'spending', 'spreadsheet', 'transaction', 'upcoming', 'utang'];
+const UI = ['category-field', 'category-match', 'charts', 'dom', 'entry', 'form', 'format', 'icon-field', 'icons', 'lookups', 'motion', 'mouse-drag', 'over-form', 'parts', 'phosphor', 'redraw', 'reorder', 'router', 'sheet', 'state', 'swipe-back', 'theme'];
+const SCREENS = ['accounts', 'appearance', 'arrange', 'bills', 'budgets', 'categories', 'goals', 'hello', 'home', 'pay-later', 'recurring', 'settings', 'spending', 'spreadsheet', 'transaction', 'upcoming', 'utang'];
 const BANKS = [
   'bdo', 'bpi', 'chinabank', 'eastwest', 'gcash', 'gotyme', 'landbank', 'maribank', 'maya',
   'metrobank', 'pnb', 'rcbc', 'securitybank', 'tonik', 'unionbank',

@@ -3,7 +3,8 @@
 import * as L from '../logic.js';
 import { esc } from '../ui/dom.js';
 import { commit, state, today, ui } from '../ui/state.js';
-import { open, render } from '../ui/router.js';
+import { comeIn, redraw } from '../ui/redraw.js';
+import { open } from '../ui/router.js';
 import { day, money, plural, shortMoney, shortMonth, weekday } from '../ui/format.js';
 import { accName, accounts, byId, catOf, mainCats, newest } from '../ui/lookups.js';
 import { accChip, catChip, iconBtn, iconChip, iconOf, svg } from '../ui/icons.js';
@@ -169,12 +170,15 @@ export const budgetActions = {
   editBudget: d => budgetForm(d.id && byId('budgets', d.id)),
   limits: d => limitsForm(byId('budgets', d.id)),
   budgetPick: d => {
+    const side = Math.sign(d.id.localeCompare(ui.budgetDay || today));
     ui.budgetDay = d.id;
-    render();
+    redraw();
+    comeIn('.period span', side);
   },
   budgetShift: d => {
     const { start, end } = L.budgetPeriod(byId('budgets', ui.id), ui.budgetDay || today, state.settings.paydays);
     ui.budgetDay = d.id < 0 ? L.addDays(start, -1) : L.addDays(end, 1);
-    render();
+    redraw();
+    comeIn('.period span', +d.id);
   },
 };

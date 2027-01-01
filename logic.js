@@ -533,6 +533,44 @@ export function goalInfo(state, g, today) {
 // The category that all interest goes to.
 const interestCategory = state => state.categories.find(c => c.forInterest);
 const newInterestCategory = () => ({ ...cat('interest', '🌱', 'Interest', 'income'), forInterest: true });
+const newRewards = () => cat('rewards', '🪙', 'Interest & rewards', 'income');
+const newCashback = () => ({ ...cat('cashback', '💸', 'Cashback', 'income'), parentId: 'rewards' });
+// It's a subcategory of "Interest & rewards". In older data it was a category of its own. Ones you
+// made yourself are used if there are any. This only happens once, as it's a subcategory after.
+function moveInterest(state) {
+  const old = interestCategory(state), { categories } = state, named = (c, name) => c.name.trim().toLowerCase() === name;
+  if (old.parentId) return;
+  const live = categories.filter(c => c.type === 'income' && !c.archived), mains = live.filter(c => !c.parentId);
+  const isRewards = c => /interest|reward/i.test(c?.name), homeOf = c => mains.find(m => m.id === c.parentId);
+  const mine = live.filter(c => named(c, 'interest') && homeOf(c)).sort((a, b) => isRewards(homeOf(b)) - isRewards(homeOf(a)))[0];
+  if (mine) {
+    mine.forInterest = true;
+    delete old.forInterest;
+    for (const t of state.tx) if (t.type === 'interest' && t.categoryId === old.id) t.categoryId = mine.id;
+    // The one that was added by itself isn't needed anymore, unless something else is in it.
+    const used = [...state.tx, ...state.recurring, ...state.plans, ...state.pins].some(x => x.categoryId === old.id) || categories.some(c => c.parentId === old.id);
+    if (old.id === 'interest' && named(old, 'interest') && !used) old.archived = true;
+    return;
+  }
+  const hasSubs = categories.some(c => c.parentId === old.id);
+  let home = mains.find(c => c !== old && /^interest (&|and) rewards?$/i.test(c.name.trim()));
+  if (!named(old, 'interest') || hasSubs) {
+    // It has a name or subcategories of your own, so it stays, and interest gets a place inside it.
+    const added = { ...newInterestCategory(), id: old.id === 'interest' ? 'interest-in' : 'interest', parentId: old.id };
+    if (named(old, 'interest')) old.name = newRewards().name;
+    delete old.forInterest;
+    categories.push(added);
+    for (const t of state.tx) if (t.type === 'interest' && t.categoryId === old.id) t.categoryId = added.id;
+    return;
+  }
+  if (!home) {
+    home = { ...newRewards(), ...(old.color && { color: old.color }) };
+    categories.splice(categories.indexOf(old), 0, home);
+    categories.splice(categories.indexOf(old) + 1, 0, newCashback());
+  }
+  old.parentId = home.id;
+  delete old.color;
+}
 // Data saved by older versions doesn't have these yet.
 export function upgrade(state) {
   for (const list of ['budgets', 'goals', 'pins']) state[list] ??= [];
@@ -543,6 +581,7 @@ export function upgrade(state) {
     if (mine) mine.forInterest = true;
     else state.categories.splice(last < 0 ? state.categories.length : last, 0, newInterestCategory());
   }
+  moveInterest(state);
   for (const t of state.tx) if (t.type === 'interest') t.categoryId ??= interestCategory(state).id;
   for (const c of state.categories) if (!c.parentId) c.color ||= categoryColor(state.categories, c);
   // Banks get theirs first, so nothing else takes it.
@@ -559,7 +598,7 @@ export const COLORS = ['blue', 'orange', 'aqua', 'yellow', 'pink', 'green', 'vio
 export const isColor = color => COLORS.includes(color) || /^#[0-9a-f]{6}$/i.test(color); // or any other
 const USUAL_COLOR = {
   groceries: 'green', food: 'orange', transport: 'aqua', bills: 'lime', load: 'sky', subs: 'brown', shopping: 'pink',
-  home: 'blue', health: 'red', family: 'yellow', fun: 'violet', fees: 'gray', other: 'gray', otherin: 'gray', interest: 'green',
+  home: 'blue', health: 'red', family: 'yellow', fun: 'violet', fees: 'gray', other: 'gray', otherin: 'gray', rewards: 'green',
 };
 const BANK_COLOR = [
   [/g-?cash/i, 'blue'], [/mari ?bank|sea ?bank|union ?bank/i, 'orange'], [/maya|land ?bank/i, 'green'], [/\bbpi\b|china ?bank/i, 'red'],
@@ -594,7 +633,7 @@ export function freshState() {
       cat('shopping', '🛍️', 'Shopping'), cat('home', '🏠', 'Rent & home'), cat('health', '💊', 'Health'),
       cat('family', '💛', 'Family'), cat('fun', '🎬', 'Fun'), cat('fees', '🏦', 'Bank fees'), cat('other', '📦', 'Other'),
       cat('salary', '💼', 'Salary', 'income'), cat('bonus', '🎁', '13th month & bonus', 'income'),
-      cat('side', '💻', 'Side income', 'income'), newInterestCategory(), cat('otherin', '💰', 'Other income', 'income'),
+      cat('side', '💻', 'Side income', 'income'), newRewards(), { ...newInterestCategory(), parentId: 'rewards' }, newCashback(), cat('otherin', '💰', 'Other income', 'income'),
     ],
     accounts: [], tx: [], recurring: [], plans: [], debts: [], budgets: [], goals: [], pins: [],
   };

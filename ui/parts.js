@@ -21,6 +21,7 @@ export const card = content => `<div class="card">${content}</div>`;
 // A switch between a few choices: [[id, label], …]
 export const segmented = (action, choices, current) => `<div class="seg">${choices.map(([id, label]) => `<button data-a="${action}" data-id="${id}" aria-pressed="${current === id}">${label}</button>`).join('')}</div>`;
 // The header of a page that has a back button.
+// An account's `title` starts with its logo.
 export const subHeader = (title, backTo, backLabel, extra = '', action = 'tab') => `<div class="top sub"><div class="lead-in">${iconBtn('left', action, backTo, 'Back to ' + backLabel)}<h1>${title}</h1></div>${extra ? `<div>${extra}</div>` : ''}</div>`;
 
 // The arrow that opens a category's subcategories.
@@ -37,8 +38,10 @@ export const dueStatus = date => (date < today ? `<span class="bad">${dueFull(da
 // have smaller text under it, and one with an `action` can be tapped.
 export function details(lines) {
   const small = (text, tone = '') => (text ? `<small class="${tone}">${text}</small>` : '');
+  // Amounts look like the ones in a list. Names and dates don't.
+  const isMoney = value => /^[−+]?₱/.test(value);
   const line = ({ label, note, value, under, tone, action, id }) => {
-    const content = `<span>${label}${small(note, tone)}</span><span class="value num ${tone || ''}"><span>${value}</span>${small(under)}</span>`;
+    const content = `<span>${label}${small(note, tone)}</span><span class="value num ${tone || ''}"><span${isMoney(value) ? ' class="money"' : ''}>${value}</span>${small(under)}</span>`;
     return action ? `<button type="button" data-a="${action}" data-id="${esc(id)}">${content}</button>` : `<div>${content}</div>`;
   };
   return `<div class="card details">${lines.filter(Boolean).map(line).join('')}</div>`;
@@ -67,13 +70,13 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
 
   if (['expense', 'income', 'interest'].includes(t.type)) {
     const category = catOf(t.categoryId), main = parentOf(category), name = nameOf(t), income = t.type !== 'expense';
-    // The subcategory needs no badge when it's already the title.
-    const same = !name || name.trim().toLowerCase() === category.name.toLowerCase();
-    const sub = main && !same ? `<span class="tag tinted" ${tint(colorOf(category))}>${withIcon(category)}</span>` : '';
+    // The subcategory is always in a badge, so the icon and the usual title are the main category's.
+    const top = main || category;
+    const sub = main ? `<span class="tag tinted" ${tint(colorOf(category))}>${withIcon(category)}</span>` : '';
     return row({
       ...base,
-      chip: catChip(sub ? main : category),
-      title: name || (t.days > 1 ? `${category.name} for ${plural(t.days, 'day')}` : category.name),
+      chip: catChip(top),
+      title: name || (t.days > 1 ? `${top.name} for ${plural(t.days, 'day')}` : top.name),
       note: note(sub + accountTag),
       amount: money(income ? t.amount : -t.amount, true),
       tone: income ? 'good' : 'bad',
@@ -91,7 +94,8 @@ export function txRow(t, { date = false, here, settling = false } = {}) {
       chip: emoji(svg('swap')),
       title: nameOf(t) || (to.type === 'card' ? `${to.name} bill` : 'Transfer'),
       note: note(tags),
-      amount: money(t.amount),
+      // On an account's own page, it either came in or went out.
+      amount: here ? money(t.toAccountId === here ? t.amount : -t.amount, true) : money(t.amount),
     });
   }
   if (t.type === 'debt') {
@@ -134,12 +138,18 @@ export function billItems({ cycle, isLast, items, before, fees, paid }) {
   const settled = paid ? line(emoji(svg('swap')), 'Already paid', '', -paid) : '';
   return `<fieldset class="field items"><legend>${cycle.about ? 'Around ' : ''}${day(cycle.statement)} statement${isLast ? '' : ' so far'}</legend><div class="card">${rows.slice(0, first).join('')}${rest}${settled}</div></fieldset>`;
 }
-// A heading and a card for each day.
-export function byDay(list, showTotals) {
+// A heading and a card for each day, with what it added up to: money in, less what was spent.
+// `all` is the whole list when only the first part of it shows, so a day that's cut off still has
+// its full total.
+export function byDay(list, all = list) {
+  const net = {};
+  for (const t of all) {
+    if (t.skip || !['expense', 'income', 'interest'].includes(t.type)) continue;
+    net[t.date] = (net[t.date] || 0) + (t.type === 'expense' ? -t.amount : t.amount);
+  }
   const heading = date => (date === today ? 'Today' : date === L.addDays(today, -1) ? 'Yesterday' : weekday(date));
   return [...new Set(list.map(t => t.date))].map(date => {
-    const items = list.filter(t => t.date === date), buys = items.filter(t => t.type === 'expense' && !t.skip);
-    const total = showTotals && buys.length > 1 ? `<span class="num">${money(sum(buys, t => t.amount))} spent</span>` : '';
+    const items = list.filter(t => t.date === date), total = net[date] ? `<span class="num">${money(net[date], true)}</span>` : '';
     return `<div class="dayhead"><span>${heading(date)}</span>${total}</div>${card(items.map(t => txRow(t)).join(''))}`;
   }).join('');
 }
@@ -165,7 +175,7 @@ export function dueRow(due, note = day(due.date)) {
   const late = due.date < today && !due.income;
   // Anything on a pay later account opens that account's page.
   const provider = due.kind === 'later' ? due.name : due.kind === 'plan' && !isCardPlan(byId('plans', due.id)) && providerOf(byId('plans', due.id));
-  return row({ action: OPEN_ACTION[provider ? 'later' : due.kind], id: provider || due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount), small: due.small, late });
+  return row({ action: OPEN_ACTION[provider ? 'later' : due.kind], id: provider || due.id, chip: dueChip(due), title: dueName(due), note: late ? overdue(due.date) : note, amount: money(due.amount, due.income), small: due.small, late, ...(due.income && { tone: 'good' }) });
 }
 // Installments on the same pay later account are paid together, so they show as
 // one bill: per due date, or all in one if they're due now.

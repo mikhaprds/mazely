@@ -44,6 +44,8 @@ iconPage.addEventListener('close', () => { iconPage.innerHTML = ''; });
 
 // Shows the icon as it will look, and says where it comes from.
 export function refreshIcon() {
+  // Hidden where it has no icon of its own to choose, like pay later.
+  if (input()?.closest('[data-f]').hidden) return;
   if (!input()) return;
   const values = { ...form.values, ...typedValues() }, icon = input().value;
   let source = icon ? 'Chosen by you' : 'Matched from the name';

@@ -1,9 +1,8 @@
 // Everything the app knows (`state`) and what's on screen right now (`ui`).
 import * as L from '../logic.js';
 import { save } from '../store.js';
-import { toast, view } from './dom.js';
-import { move } from './motion.js';
-import { render } from './router.js';
+import { toast } from './dom.js';
+import { redraw } from './redraw.js';
 
 export let state;
 export let today = L.todayStr();
@@ -24,9 +23,8 @@ export const ui = {
   anchor: today, // a day in the month shown in Summary
   view: 'summary', // Summary: 'summary' for the overview, or 'all' transactions
   pageFrom: 'home', // what opened Budgets or Goals, to go back to
-  bills: 'due', // which part of Bills is open
+  bills: 'due', // which part of Bills is open: 'due' or 'lent'
   allBills: false, // Bills: whether all of them show, or just the next few
-  utangFirst: '', // Utang: 'owed' to list what you lent first
   span: 'month', // the overview: 'month' or 'day'
   day: '', // the day chosen there. Empty means today
   budgetDay: '', // a day in the period shown on a budget's page. Empty means today
@@ -59,24 +57,18 @@ export function undo() {
   undoJson = null;
   L.settle(state, today, L.clock());
   persist();
-  render();
+  redraw();
   toast('Undone');
 }
 
 // Every change to the user's data goes through here, so it's recalculated, saved,
 // shown, and can be undone.
 export function commit(change, message) {
-  const before = new Set(state.tx.map(t => t.id));
   undoJson = JSON.stringify(state);
   change();
   L.settle(state, today, L.clock());
   persist();
-  render();
-  // Something just added eases into the list.
-  const added = [...view.querySelectorAll('[data-a=tx]')].filter(row => !before.has(row.dataset.id));
-  if (added.length < 4) {
-    const frames = [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }];
-    for (const row of added) move(row, frames, 320, { delay: 120, fill: 'backwards' });
-  }
+  // It starts once the drawer is mostly out of the way.
+  redraw(120);
   if (message) toast(message, true);
 }

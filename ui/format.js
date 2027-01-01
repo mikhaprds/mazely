@@ -10,6 +10,8 @@ export function money(centavos, showPlus) {
   const sign = centavos < 0 ? '−' : showPlus ? '+' : '';
   return `${sign}₱${format.format(amount / 100)}`;
 }
+// Money that came in has a plus and is green. What was spent has a minus and is red. Nothing has neither.
+export const signed = centavos => (centavos ? `<b class="${centavos > 0 ? 'good' : 'bad'}">${money(centavos, true)}</b>` : `<b>${money(0)}</b>`);
 // For what's in an account or owed on a card, which the eye button on Home hides.
 export const balanceMoney = (centavos, showPlus) => (state.settings.hide ? '₱••••' : money(centavos, showPlus));
 // For tight spaces: exact under ₱1,000, like ₱280.50, then ₱1.2k, ₱12.3k, ₱123k, ₱1.2M.

@@ -3,6 +3,7 @@
 import * as L from '../logic.js';
 import { $, esc } from '../ui/dom.js';
 import { commit, state, ui } from '../ui/state.js';
+import { comeIn } from '../ui/redraw.js';
 import { go, render } from '../ui/router.js';
 import { splitIcon, splitNames } from '../ui/format.js';
 import { addCategory, byId, mainCats, parentOf, setSubColor, subsOf } from '../ui/lookups.js';
@@ -60,7 +61,7 @@ function categoryForm(c) {
   // Transfer fees and interest are logged in these by themselves, so they always stay where they are.
   const stays = c?.id === 'fees' || c?.forInterest;
   const canMove = c && !stays && !subs.length;
-  const canRemove = c && !stays && (parent || mainCats(c.type).length > 1);
+  const canRemove = c && !stays && !subs.some(s => s.forInterest) && (parent || mainCats(c.type).length > 1);
   const homes = canMove ? mainCats(c.type).filter(x => x !== c) : [];
   const type = { key: 'type', label: 'Type', type: 'seg', options: TYPES };
   const newSubs = { key: 'subs', label: 'Subcategories (optional)', type: 'text', optional: true, maxLength: 200, placeholder: 'Pickleball, Tennis', hint: 'Put a comma between them. You can start each with an emoji.' };
@@ -133,6 +134,7 @@ export const categoriesActions = {
   catType: d => {
     ui.cats = d.id;
     render();
+    comeIn('.seg ~ .card', d.id === 'income' ? 1 : -1);
   },
   editCategory: d => categoryForm(d.id && byId('categories', d.id)),
   addSub: d => subcategoryForm(byId('categories', d.id)),

@@ -1,4 +1,4 @@
-// Settings: categories, Home, backups, and starting over.
+// Settings: categories, Home, backups, and starting over. Theme, Font, and Arrange Home have their own pages.
 import * as L from '../logic.js';
 import { $, toast, view } from '../ui/dom.js';
 import { commit, persist, resetFilters, setState, state, today } from '../ui/state.js';
@@ -8,9 +8,10 @@ import { parentOf } from '../ui/lookups.js';
 import { emoji, svg } from '../ui/icons.js';
 import { card, section, subHeader } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
+import { fontName, themeName } from './appearance.js';
 
 export function settingsScreen() {
-  const { hideTotal, lastBackup, theme } = state.settings;
+  const { hideTotal, lastBackup } = state.settings;
   const all = state.categories.filter(c => !c.archived), subs = all.filter(parentOf).length;
   const subCount = subs ? `, ${subs} ${subs === 1 ? 'subcategory' : 'subcategories'}` : '';
   const text = (title, note) => `<span class="grow"><span class="t">${title}</span><span class="s">${note}</span></span>`;
@@ -21,8 +22,6 @@ export function settingsScreen() {
     + page('seeList', 'budgets', '💰', 'Budgets', count(state.budgets, 'budget')) + page('seeList', 'goals', '🎯', 'Goals', count(state.goals, 'goal'));
   const toggle = (action, icon, title, on) => `<button type="button" class="row" role="switch" aria-checked="${on}" data-a="${action}">${emoji(icon)}<span class="grow"><span class="t wrap">${title}</span></span><span class="switch" aria-hidden="true"></span></button>`;
   const home = card(toggle('hideTotal', '💰', 'Show total balance', !hideTotal) + page('arrange', '', '🧩', 'Arrange Home', 'What shows, and in what order'));
-  const look = ([id, icon, title]) => `<button type="button" class="row" role="radio" aria-checked="${id === (theme || '')}" data-a="theme" data-id="${id}">${emoji(icon)}<span class="grow"><span class="t">${title}</span></span>${svg('check')}</button>`;
-  const looks = `<div class="card looks" role="radiogroup" aria-label="Appearance">${[['', '📱', 'Same as phone'], ['light', '☀️', 'Light'], ['dark', '🌙', 'Dark']].map(look).join('')}</div>`;
   const sheets = button('importCsv', '📄', 'Import a spreadsheet', 'CSV from Cashew, a bank, or Excel')
     + button('exportCsv', '📊', 'Export to a spreadsheet', 'All your transactions as CSV');
   const backup = button('backup', '☁️', 'Save a backup', lastBackup ? `Last saved ${day(lastBackup)}` : 'Not saved yet')
@@ -31,7 +30,7 @@ export function settingsScreen() {
   return `${subHeader('Settings', 'home', 'Home')}
     <section>${card(categories)}</section>
     ${section('Home', home)}
-    ${section('Appearance', looks)}
+    ${section('Appearance', card(page('theme', '', '🌗', 'Theme', themeName()) + page('font', '', '🔤', 'Font', fontName())))}
     ${section('Backup', card(backup) + backupNote)}
     ${section('Spreadsheets', card(sheets))}
     ${state.accounts.length || state.tx.length ? `<section>${card(button('startOver', '🧹', 'Start over', state.sample ? 'Clears the sample data' : 'Clears everything in the app'))}</section>` : ''}
@@ -106,11 +105,6 @@ function flip(key) {
 export const settingsActions = {
   settings: () => go('settings'),
   hideTotal: () => flip('hideTotal'),
-  theme: d => {
-    state.settings.theme = d.id;
-    persist();
-    render();
-  },
   backup: saveBackup,
   restore: () => $('#file').click(),
   startOver: askToStartOver,

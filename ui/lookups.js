@@ -69,6 +69,7 @@ export const timeFor = date => (date === L.todayStr() ? L.clock() : '');
 export const newTx = entry => ({ id: L.uid(), created: L.stamp(), time: timeFor(entry.date), ...entry });
 
 // ---------- Pay later ----------
+// How these are written. The ones you choose from are only the ones you've added.
 export const PROVIDERS = [
   'SPayLater', 'LazPayLater', 'TikTok PayLater', 'GGives', 'Home Credit', 'BillEase', 'Atome', 'Card installment',
 ];
@@ -84,3 +85,24 @@ export const providerOf = plan => splitPlan(plan)[0];
 // An installment on a credit card is paid with that card's bill, so it's with the card and not in Pay later.
 export const isCardPlan = plan => providerOf(plan) === 'Card installment' && accOf(plan.accountId).type === 'card';
 export const providersInUse = () => [...new Set(state.plans.map(providerOf).filter(Boolean))];
+// Your pay later accounts, as { name, payFrom }. They're kept in the settings once one is added or
+// removed. Before that, they're the ones you've used. One with something left to pay always shows.
+export function payLaterAccounts() {
+  const isOne = name => name && name !== 'Card installment';
+  const list = state.settings.payLaters || providersInUse().filter(isOne).map(name => ({ name }));
+  const open = state.plans.filter(p => L.planInfo(state, p).left).map(providerOf);
+  return [...list, ...[...new Set(open)].filter(name => isOne(name) && !list.some(x => x.name === name)).map(name => ({ name }))];
+}
+export function keepPayLater(name, payFrom) {
+  const list = payLaterAccounts(), known = list.find(x => x.name === name);
+  if (known && payFrom) known.payFrom = payFrom;
+  else if (!known && name && name !== 'Card installment') list.push({ name, ...(payFrom && { payFrom }) });
+  state.settings.payLaters = list;
+}
+// The ones to choose from, with card installments when you have a card.
+export const payLaters = () => [...payLaterAccounts().map(x => x.name), ...(accounts(a => a.type === 'card').length || providersInUse().includes('Card installment') ? ['Card installment'] : [])];
+// "spaylater" is the same as SPayLater.
+export const payLaterName = (typed = '') => {
+  const plain = x => x.toLowerCase().replace(/\s+/g, ''), name = typed.trim();
+  return [...payLaterAccounts().map(x => x.name), ...PROVIDERS].find(x => plain(x) === plain(name)) || name;
+};

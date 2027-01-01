@@ -3,8 +3,9 @@
 import * as L from '../logic.js';
 import { $, esc, view } from '../ui/dom.js';
 import { resetFilters, state, today, ui } from '../ui/state.js';
+import { comeIn, redraw } from '../ui/redraw.js';
 import { go, render } from '../ui/router.js';
-import { day, money, monthYear, plural, shortMoney, shortMonth, shortMonthYear, toInput, weekday } from '../ui/format.js';
+import { day, money, monthYear, plural, shortMoney, shortMonth, shortMonthYear, signed, toInput, weekday } from '../ui/format.js';
 import { accName, accOf, byId, catOf, newest, parentOf, sum } from '../ui/lookups.js';
 import { catChip, colorOf, iconBtn, iconOf, iconSrc, ring, svg } from '../ui/icons.js';
 import { byDay, card, empty, section, segmented, subHeader } from '../ui/parts.js';
@@ -32,11 +33,11 @@ function summary() {
   const month = L.monthPeriod(ui.anchor), daily = ui.span === 'day';
   const spentOn = daily && L.spentByDay(state, month.start, month.end), date = daily && chosenDay(month, spentOn);
   const { start, end } = daily ? { start: date, end: date } : month, totals = L.totals(state, start, end);
-  const figure = (label, amount) => `<div><span>${label}</span><b>${money(amount)}</b></div>`;
+  const figure = (label, amount) => `<div><span>${label}</span>${signed(amount)}</div>`;
   const head = `<div class="by"><b>${daily ? 'By day' : 'By month'}</b><button class="link" data-a="span" data-id="${daily ? 'month' : 'day'}">${daily ? 'See monthly' : 'See daily'}</button></div>`;
   const nothing = daily ? empty('🌤️', `Nothing spent ${date === today ? 'today' : 'on this day'}`, 'Darker days in the calendar had more spending.') : empty('🧺', 'Nothing spent here yet', 'Tap the plus button to log an expense.');
   return `${monthPicker(month)}
-    <div class="card pad summary">${head}${daily ? calendar(month, spentOn, date) + `<b class="on-day">${date === today ? 'Today' : weekday(date)}</b>` : monthBars(month)}<div class="two num figures">${figure('Spent', totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
+    <div class="card pad summary">${head}${daily ? calendar(month, spentOn, date) + `<b class="on-day">${date === today ? 'Today' : weekday(date)}</b>` : monthBars(month)}<div class="two num figures">${figure('Spent', -totals.spent)}${figure('Money in', totals.income + totals.interest)}</div></div>
     ${section('By category', totals.spent ? categoryList(totals, { start, end }) : nothing, iconBtn('edit', 'categories', 'spending', 'Edit categories'))}`;
 }
 // Today at first. In an older month, the last day with spending.
@@ -65,7 +66,7 @@ function monthBars(chosen) {
 function categoryList(totals, { start, end }) {
   const list = L.groupCats(totals.byCat, state.categories), open = openedCat(totals);
   const link = id => `data-a="seeCat" data-id="${esc(id)}"`, pressed = id => (open ? `aria-pressed="${id === ui.seenCat}"` : '');
-  const line = (category, name, amount) => `<span class="with">${catChip(category)}<span>${esc(name)}</span></span><span class="num">${money(amount)}</span>`;
+  const line = (category, name, amount) => `<span class="with">${catChip(category)}<span>${esc(name)}</span></span><span class="num">${money(-amount)}</span>`;
   // What isn't in a subcategory has the main category's icon.
   const subLines = c => c.subs.length && `<div class="sublist">${c.subs.map(s => `<button ${link(s.id)} ${pressed(s.id)}>${line(catOf(s.id), catOf(s.id).name, s.sum)}</button>`).join('')}${c.own ? `<div>${line(catOf(c.id), 'Other', c.own)}</div>` : ''}</div>`;
   let from = 0;
@@ -73,14 +74,14 @@ function categoryList(totals, { start, end }) {
     const category = catOf(c.id), share = c.sum / totals.spent, percent = share < .01 ? '&lt;1%' : `${Math.round(share * 100)}%`;
     const icon = ring(catChip(category), share, { start: from, label: 'of spending', color: colorOf(category) });
     from += share;
-    return `<button class="row" ${link(c.id)} ${pressed(c.id)}>${icon}<span class="grow"><span class="t">${esc(category.name)}</span><span class="s num">${percent}</span></span><span class="amt num">${money(c.sum)}</span></button>`;
+    return `<button class="row" ${link(c.id)} ${pressed(c.id)}>${icon}<span class="grow"><span class="t">${esc(category.name)}</span><span class="s num">${percent}</span></span><span class="amt num">${money(-c.sum)}</span></button>`;
   });
   const chart = donut(list.map(c => ({ share: c.sum / totals.spent, chip: catChip(catOf(c.id)), color: colorOf(catOf(c.id)), attrs: link(c.id), off: open && c.id !== open.id })));
   if (!open) return card(chart + list.map((c, i) => `<div class="cat">${rows[i]}${subLines(c) || ''}</div>`).join(''));
   const found = state.tx.filter(t => t.type === 'expense' && !t.skip && t.date >= start && t.date <= end && [t.categoryId, catOf(t.categoryId).parentId].includes(ui.seenCat)).sort(newest);
   const close = `<button type="button" class="arrow" data-a="closeCat" aria-label="Close, and show all categories">${svg('x')}</button>`;
   return card(chart) + `<div class="chosen"><div class="pin"><div class="card"><div class="cat"><div class="head">${rows[list.findIndex(c => c.id === open.id)]}${close}</div></div></div></div>
-    ${open.subs.length ? `<div class="card branch">${subLines(open)}</div>` : ''}<div class="lip"></div><div class="under">${byDay(found, true)}</div></div>`;
+    ${open.subs.length ? `<div class="card branch">${subLines(open)}</div>` : ''}<div class="lip"></div><div class="under">${byDay(found)}</div></div>`;
 }
 // The category that's open, with its totals. None if nothing in it is left.
 const openedCat = totals => ui.seenCat && L.groupCats(totals.byCat, state.categories).find(c => c.id === ui.seenCat || c.subs.some(s => s.id === ui.seenCat));
@@ -195,8 +196,8 @@ function foundTotals(list) {
   const total = (...types) => sum(list, t => (types.includes(t.type) && !t.skip ? t.amount : 0));
   const spent = total('expense'), cameIn = total('income', 'interest');
   const parts = [
-    spent && `<span>Spent <b>${money(spent)}</b></span>`,
-    cameIn && `<span>Money in <b>${money(cameIn)}</b></span>`,
+    spent && `<span>Spent ${signed(-spent)}</span>`,
+    cameIn && `<span>Money in ${signed(cameIn)}</span>`,
     !spent && !cameIn && `<span>${plural(list.length, 'transaction')}</span>`,
   ].filter(Boolean).join('');
   return `<div class="card pad found"><div class="num">${parts}</div><button class="link" data-a="clearFilters">Clear</button></div>`;
@@ -213,9 +214,9 @@ function transactionList() {
   }
   const shown = list.slice(0, ui.limit);
   // The month's name is already over the list when there's only one.
-  if (!all) return `<div class="month">${byDay(shown, true)}</div>${more(list)}`;
+  if (!all) return `<div class="month">${byDay(shown, list)}</div>${more(list)}`;
   const months = [...new Set(shown.map(t => t.date.slice(0, 7)))];
-  const monthBlock = m => section(monthYear(m + '-01'), byDay(shown.filter(t => t.date.startsWith(m)), true));
+  const monthBlock = m => section(monthYear(m + '-01'), byDay(shown.filter(t => t.date.startsWith(m)), list));
   return foundTotals(list) + months.map(monthBlock).join('') + more(list);
 }
 function refreshList() {
@@ -247,6 +248,8 @@ function closeSearch() {
 }
 
 // ---------- Actions ----------
+// What's different in another month. The chart and the arrows stay where they are.
+const MONTH = '.period span, .calendar, .on-day, .figures b, .summary ~ *, #list';
 function openTransactions(filters = {}) {
   ui.listFrom = ui.tab;
   ui.listFromY = scrollY;
@@ -264,16 +267,20 @@ export const spendingActions = {
     Object.assign(ui, { view: d.id, seenCat: '' });
     render();
     scrollTo(0, 0);
+    comeIn('.seg ~ *', d.id === 'all' ? 1 : -1);
   },
   pick: d => {
+    const side = Math.sign(d.id.localeCompare(L.monthPeriod(ui.anchor).start));
     Object.assign(ui, { anchor: d.id, seenCat: '' });
     render();
+    if (side) comeIn(MONTH, side);
   },
   shift: d => {
     const month = L.monthPeriod(ui.anchor);
     ui.anchor = d.id < 0 ? L.addDays(month.start, -1) : L.addDays(month.end, 1);
     Object.assign(ui, { seenCat: '', limit: 80 });
     render();
+    comeIn(MONTH, +d.id);
     // Drawing it again takes the focus off the arrow.
     $(`[data-a=shift][data-id="${d.id}"]`)?.focus({ preventScroll: true });
   },
@@ -289,27 +296,31 @@ export const spendingActions = {
   span: d => {
     Object.assign(ui, { span: d.id, seenCat: '' });
     render();
+    comeIn('.summary, .summary ~ *');
     $(`[data-a=span][data-id=${d.id}]`)?.focus({ preventScroll: true });
   },
   seeDay: d => {
+    const side = Math.sign(d.id.localeCompare(view.querySelector('.calendar [aria-pressed=true]')?.dataset.id || d.id));
     Object.assign(ui, { day: d.id, seenCat: '' });
     render();
+    if (side) comeIn('.on-day, .figures b, .summary ~ *', side);
     $(`[data-a=seeDay][data-id="${d.id}"]`)?.focus({ preventScroll: true });
   },
   seeBudgetCat: d => openTransactions({ cat: d.id, when: d.when, budget: d.budget }),
   filters: () => {
     ui.filters = !ui.filters;
     render();
+    move($('#filters:not([hidden])'), [{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }]);
     $('[data-a=filters]').focus();
   },
   unfilter: d => {
     delete ui.f[d.id];
     ui.limit = 80;
-    render();
+    redraw();
   },
   clearFilters: () => {
     resetFilters();
-    render();
+    redraw();
   },
   more: () => {
     ui.limit += 100;

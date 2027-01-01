@@ -1,34 +1,30 @@
 // Utang: money you borrowed and money you lent.
 import * as L from '../logic.js';
 import { $, esc } from '../ui/dom.js';
-import { commit, state, today, ui } from '../ui/state.js';
+import { commit, state, today } from '../ui/state.js';
 import { day, isLate, money, overdue } from '../ui/format.js';
 import { accounts, byId, isAsset, newest, newTx, sum, timeFor } from '../ui/lookups.js';
 import { emoji, ring } from '../ui/icons.js';
 import { card, details, doneTag, dueStatus, empty, figure, muted, row, section, track, txRow } from '../ui/parts.js';
 import { close, show } from '../ui/sheet.js';
 import { accountOptions, openForm, refreshForm } from '../ui/form.js';
+import { entryCard, refreshEntry } from '../ui/entry.js';
 import { dateAndTime, deleteTransaction, inFuture, saveEntry } from './transaction.js';
 
 const iOwe = debt => debt.dir === 'owe';
 const NO_ACCOUNT = ['', "Don't change an account"];
 
 // ---------- The tab ----------
-export function utangTab() {
+// What you borrowed is with everything else you have to pay.
+export function lentTab() {
   // Settled ones aren't listed: their payments are in the transactions.
-  const open = state.debts.map(debt => ({ debt, left: L.debtLeft(state, debt) })).filter(x => x.left > 0);
+  const open = openDebts('owed').map(debt => ({ debt, left: L.debtLeft(state, debt) }));
   if (!open.length) {
-    return `<section>${empty('🤝', 'No utang right now', 'Keep track of what you lent and borrowed.', '<button class="btn" data-a="addBill" data-id="utang">Add utang</button>')}</section>`;
+    return `<section>${empty('🫶', 'Nothing to collect', 'Keep track of who you lent money to.', '<button class="btn" data-a="addBill" data-id="utang">Add one</button>')}</section>`;
   }
   open.sort((a, b) => ((a.debt.due || '9') < (b.debt.due || '9') ? -1 : 1));
-  const borrowed = group('Borrowed', open.filter(x => iOwe(x.debt))), lent = group('Lent', open.filter(x => !iOwe(x.debt)));
-  // Opened from Home's Lent tile, that one is on top.
-  return ui.utangFirst === 'owed' ? lent + borrowed : borrowed + lent;
-}
-function group(title, list) {
-  if (!list.length) return '';
-  const total = list.length > 1 ? `<span class="muted num">${money(sum(list, x => x.left))} to ${iOwe(list[0].debt) ? 'pay back' : 'collect'}</span>` : '';
-  return section(title, card(list.map(debtRow).join('')), total);
+  const rows = card(open.map(debtRow).join(''));
+  return open.length > 1 ? section('To collect', rows, `<span class="muted num">${money(sum(open, x => x.left))}</span>`) : `<section>${rows}</section>`;
 }
 function debtRow({ debt, left }) {
   const late = debt.due && isLate(debt.due);
@@ -50,7 +46,7 @@ export function showDebt(debt) {
   const history = state.tx.filter(t => t.debtId === debt.id).sort(newest);
   const back = iOwe(debt) ? 'Paid back' : 'Collected', pay = `<button type="button" class="btn wide" data-a="payDebt" data-id="${esc(debt.id)}">Mark as ${back.toLowerCase()}</button>`;
   const status = !open ? doneTag(back) : debt.due ? dueStatus(debt.due) : muted(`Left to ${iOwe(debt) ? 'pay back' : 'collect'}`);
-  show(debt.person, `${figure(money(open ? left : debt.amount), status, open && paid > 0 ? track(paid / debt.amount * 100) : '')}
+  show(debt.person, `${figure(money(open ? left : debt.amount), status, open ? track(paid / debt.amount * 100) : '')}
     ${details([
       { label: iOwe(debt) ? 'You borrowed' : 'You lent', note: day(debt.date), value: money(debt.amount) },
       open && paid > 0 && { label: back, value: money(paid) },
@@ -64,7 +60,7 @@ export function showDebt(debt) {
 export function debtFields(own, showIf) {
   const fields = {
     dir: { key: 'dir', label: 'What happened', type: 'seg', hideLabel: true, options: [['owed', 'Lent'], ['owe', 'Borrowed']] },
-    person: { key: 'person', label: 'Person', type: 'text', placeholder: 'Name' },
+    person: { key: 'person', label: 'Person', type: 'text', placeholder: 'Person', hideLabel: true },
     date: { key: 'date', label: 'Date', type: 'date', max: today },
     due: { key: 'due', label: 'Due (optional)', type: 'date', optional: true },
     account: { key: 'debtAccount', label: 'Account to change', type: 'pills', optional: true, options: [['', "None, it's already in my balance"], ...accountOptions(own)], hint: 'Choose one if the money is moving now. Utang never counts as spending or income.' },
@@ -81,7 +77,8 @@ export function debtForm(debt) {
     page: true,
     title: 'Edit utang',
     values: { ...debt, debtAccount: start?.accountId || '' },
-    fields: [dir, person, { key: 'amount', label: 'Amount', type: 'money', required: true }, [date, due], account, note],
+    fields: [dir, entryCard([person]), [date, due], account, note],
+    refresh: () => refreshEntry(null, '🤝'),
     check(v) {
       const paid = debt.amount - L.debtLeft(state, debt);
       return v.amount < paid ? { amount: `${money(paid)} is already paid, so this can't be lower.` } : {};

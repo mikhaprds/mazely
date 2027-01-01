@@ -4,13 +4,14 @@ import * as L from '../logic.js';
 import { state, today, ui } from '../ui/state.js';
 import { go } from '../ui/router.js';
 import { money } from '../ui/format.js';
-import { accounts, cardFees, isAsset, isCardFee, sum } from '../ui/lookups.js';
+import { accounts, cardFees, isAsset, isCardFee, isCardPlan, providerOf, sum } from '../ui/lookups.js';
 import { emoji, svg } from '../ui/icons.js';
 import { joinLater } from '../ui/parts.js';
 
 export const DAYS = 30;
 const asDue = r => ({ kind: 'recurring', id: r.id, name: r.name, date: r.next, amount: r.amount });
-const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+// Ones with no due date go last.
+export const byDate = (a, b) => (a.date || '9').localeCompare(b.date || '9');
 
 // Charged to a credit card, so it's paid as part of that card's bill. One-time ones still wait to
 // be marked as paid.
@@ -21,17 +22,23 @@ export const nextCardBills = () => accounts(a => !isAsset(a))
   .filter(({ amount }) => amount > 0)
   .map(({ a, info, amount }) => ({ kind: 'card', id: a.id, name: a.name, date: info.next.due, about: info.next.about, amount }));
 
-// Everything not paid yet: late, due in the next 30 days, and on each card so far. Installments
-// on one pay later account are one bill. A card's fee is only on that card, and in its next bill.
+// Everything not paid yet: what's late, and the next payment on everything else, however far away
+// it is, with what you borrowed. Installments on one pay later account are one bill. A card's fee
+// is only on that card, and in its next bill.
 export function unpaid() {
   const end = L.addDays(today, DAYS), next = nextCardBills();
   const bills = state.recurring.filter(r => r.type === 'expense' && !inCardBill(r) && !isCardFee(r));
   const others = L.upcoming(state, today, end).filter(due => due.kind !== 'recurring' && !due.charged);
-  const all = [...bills.filter(r => r.next <= end).map(asDue), ...others, ...L.cardBills(state, today)];
+  const all = [...bills.map(asDue), ...others, ...L.cardBills(state, today)];
+  // Pay later that's due after that. An account with something due sooner is already in the list.
+  const open = state.plans.filter(p => !isCardPlan(p)).map(p => ({ p, info: L.planInfo(state, p) })).filter(x => x.info.left);
+  const soon = new Set(open.filter(x => x.info.next <= end).map(x => providerOf(x.p)).filter(Boolean));
+  const far = open.filter(x => x.info.next > end && !soon.has(providerOf(x.p))).map(({ p, info }) => ({ kind: 'plan', id: p.id, name: p.name, date: info.next, amount: p.amount }));
+  // Borrowed money is owed even when it's due much later, or has no date.
+  const borrowed = state.debts.filter(d => d.dir === 'owe' && !(d.due <= end)).map(d => ({ kind: 'debt', id: d.id, name: d.person, date: d.due || null, amount: L.debtLeft(state, d) })).filter(x => x.amount > 0);
   return {
     overdue: joinLater(all.filter(x => x.date < today), true).sort(byDate),
-    upcoming: [...joinLater(all.filter(x => x.date >= today && x.date <= end)), ...next].sort(byDate),
-    later: bills.filter(r => r.next > end).map(asDue).sort(byDate),
+    upcoming: [...joinLater([...all.filter(x => x.date >= today), ...far]), ...next, ...borrowed].sort(byDate),
   };
 }
 const total = list => sum(list, x => x.amount);
@@ -61,7 +68,7 @@ export const upcomingActions = {
     go('bills');
   },
   utang: d => {
-    Object.assign(ui, { bills: 'utang', utangFirst: d.id });
+    Object.assign(ui, { bills: d.id === 'owed' ? 'lent' : 'due', allBills: false });
     go('bills');
   },
 };

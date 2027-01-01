@@ -36,7 +36,7 @@ import * as L from '../logic.js';
 import { $, esc, sheet } from './dom.js';
 import { groupDigits, money, timeText, toInput, weekday } from './format.js';
 import { today } from './state.js';
-import { glide, smooth } from './motion.js';
+import { glide, move, smooth } from './motion.js';
 import { accName } from './lookups.js';
 import { accChip, svg, tint } from './icons.js';
 import { askFirst, close, show, toggleMenu } from './sheet.js';
@@ -280,6 +280,8 @@ function showErrors(errors) {
   if (!first) return;
   const box = first.drawer ? $('.entry') : fieldBox(first.key);
   box.scrollIntoView({ block: 'center' });
+  // A small shake, like a wrong passcode, so it's clear that it wasn't saved.
+  move(box, [0, -6, 5, -3, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), 300, { easing: 'ease-out' });
   if (!first.drawer) box.querySelector('input,select')?.focus({ preventScroll: true });
 }
 
